@@ -75,11 +75,7 @@ git clone git@github.com:gabrielbassidemelo/UI-UX.git healthmon
 cd healthmon
 git checkout claude/garmin-cirqa-health-monitoring-2mpc9g
 ```
-Dois cuidados antes de seguir:
-- O branch acima é o branch atual do repositório. O nome vem da fase em que o projeto era só Garmin. Confirme com
-  quem mantém o repositório qual branch usar.
-- O roteiro de família (`configurar.sh --pessoa` e a restauração conta por conta) só existe a partir do commit que
-  contém essas opções. Confirme que o commit usado na VM as contém (`grep -- --pessoa deploy/oracle/configurar.sh`).
+O nome do branch vem da fase em que o projeto usava Garmin; é o branch atual do sistema.
 
 ## 5. 🔶 Bucket para a cópia externa dos backups
 Siga `RECUPERACAO_DESASTRES.md`, passos 2 e 3: criar o bucket privado (com versionamento e regra de ciclo de

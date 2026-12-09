@@ -317,3 +317,25 @@ def test_person_changes_own_password_and_other_sessions_end(app, fam):
     assert ca.get("/api/meta").json()["pessoa"] == "Ana" and other.get("/api/meta").status_code == 401
     assert login(app, "ana")[1].status_code == 401 and login(app, "ana", "nova-senha-da-ana-1")[1].status_code == 200
     assert login(app, "bruno")[1].status_code == 200                              # a senha de Bruno não mudou
+
+
+def test_rebuilt_server_gets_the_house_key_back_and_personal_keys_stay_personal(cfg, fam, monkeypatch):
+    priv, pub = backup.generate_recovery_keypair()
+    backup.save_public_key(cfg, pub)                                   # chave da casa
+    privb, pubb = backup.generate_recovery_keypair()
+    backup.save_public_key(fam.get("bruno").cfg, pubb)                 # Bruno tem chave própria
+    pa, pb = backup.create_backup(fam.get("ana").cfg), backup.create_backup(fam.get("bruno").cfg)
+    for f in (cfg.home / backup.PUBKEY_FILE, cfg.home / "recovery_fingerprint",
+              fam.get("bruno").cfg.home / backup.PUBKEY_FILE, fam.get("bruno").cfg.home / "recovery_fingerprint"):
+        f.unlink()                                                     # servidor novo: nenhuma chave pública
+    monkeypatch.setattr(builtins, "input", lambda *_: "RESTAURAR")
+    monkeypatch.setattr(getpass, "getpass", lambda *_: priv)
+    assert cli.main(["--pessoa", "ana", "restaurar", str(pa)]) == 0
+    assert (cfg.home / backup.PUBKEY_FILE).read_text().strip() == pub and not (fam.get("ana").cfg.home / backup.PUBKEY_FILE).exists()
+    monkeypatch.setattr(getpass, "getpass", lambda *_: privb)
+    assert cli.main(["--pessoa", "bruno", "restaurar", str(pb)]) == 0
+    assert (fam.get("bruno").cfg.home / backup.PUBKEY_FILE).read_text().strip() == pubb
+    assert (cfg.home / backup.PUBKEY_FILE).read_text().strip() == pub  # a chave da casa não foi trocada pela de Bruno
+    f2 = ppl.People(cfg)
+    assert backup.verify_backup(f2.get("ana").cfg, backup.create_backup(f2.get("ana").cfg), priv)["modo"] == "completo"
+    assert backup.verify_backup(f2.get("bruno").cfg, backup.create_backup(f2.get("bruno").cfg), privb)["modo"] == "completo"

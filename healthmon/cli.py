@@ -390,8 +390,16 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
         print(f"Banco restaurado em {bkp.restore_backup(cfg, path, key)} (cópia anterior preservada).")
         if key and not bkp.public_key_path(cfg).exists():
-            bkp.save_public_key(cfg, bkp.public_from_private(key))      # servidor reconstruído: mesma chave de recuperação
-            print("Chave pública de backup regravada a partir da sua chave de recuperação: os próximos backups usam a mesma chave.")
+            # Servidor reconstruído: a chave pública volta a partir da chave de recuperação. No modo família a primeira
+            # restauração devolve a chave DA CASA (pasta compartilhada); uma chave diferente depois disso é a própria da pessoa.
+            pub = bkp.public_from_private(key)
+            house = ppl.enabled(root) and not (root.home / bkp.PUBKEY_FILE).exists()
+            bkp.save_public_key(root if house else cfg, pub)
+            print("Chave pública de backup regravada a partir da chave de recuperação: os próximos backups usam a mesma chave.")
+        elif key and ppl.enabled(root) and not (cfg.home / bkp.PUBKEY_FILE).exists() \
+                and bkp.public_from_private(key) != (root.home / bkp.PUBKEY_FILE).read_text(encoding="utf-8").strip():
+            bkp.save_public_key(cfg, bkp.public_from_private(key))      # esta conta tinha chave própria
+            print("Esta conta usava uma chave de recuperação própria; ela foi regravada só para esta conta.")
         return 0
 
     if args.cmd == "chaves-recuperacao":
