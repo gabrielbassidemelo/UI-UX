@@ -6,8 +6,8 @@ nutricionais e pontos de atenção, cada item com justificativa, dados usados, e
 de confiança. Roda sozinho numa VM gratuita e é usado pelo iPhone como um app (PWA). A Garmin continua disponível
 como opção. Uma mesma instalação pode atender **várias pessoas da família**, cada uma com conta, banco e backups próprios.
 
-> **Estado em 09/12/2026:** a suíte `pytest -q` teve 368 testes: 367 passaram e 1 falhou
-> (`tests/test_whoop_demo.py`, arquivo novo, ainda sem commit), todos com **dados sintéticos**. **A integração real
+> **Estado em 09/12/2026:** a suíte `pytest -q` passou com 375 testes na última execução completa, todos com
+> **dados sintéticos**. **A integração real
 > com o WHOOP, o envio à cópia externa, a restauração em VM nova e as contas da família em operação não foram
 > validados com dados reais**, e nada foi implantado: isso depende de você criar a VM, criar o app no WHOOP e digitar
 > os segredos no servidor. Veja `docs/IMPLANTACAO.md`. O relatório da fase 2 está em `docs/RELATORIO_FASE2.md`.

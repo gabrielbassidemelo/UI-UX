@@ -291,7 +291,7 @@ def main(argv: list[str] | None = None) -> int:
         from .llm import consent_status
         first, last = db.first_last_day()
         print(f"Banco: {cfg.db_path}\nPeríodo: {first} a {last}\nÚltima sincronização OK: {db.last_successful_sync()}")
-        print(f"Fonte: {db.get_setting('data_source', 'garmin')}\nIA: {cfg.get('ia', 'modo')} "
+        print(f"Fonte: {(db.get_setting('data_source') or __import__('healthmon.sources', fromlist=['info']).info(cfg)['nome'])}\nIA: {cfg.get('ia', 'modo')} "
               f"(consentimento nuvem: {'sim' if consent_status(cfg) else 'não'})")
         print(f"Notificações: {cfg.get('notificacoes', 'canais')} nível {cfg.get('notificacoes', 'nivel_conteudo')}")
         for h in db.sync_history(5):

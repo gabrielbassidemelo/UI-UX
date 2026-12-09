@@ -15,7 +15,9 @@ terminal e vai direto para o app Senhas do iPhone.
 
 Convenção deste roteiro: `<usuário>` é o identificador da pessoa (2 a 24 letras minúsculas, números, `-` ou `_`,
 começando por letra), por exemplo `ana`. Em modo família, todo comando que age sobre uma pessoa leva
-`--pessoa <usuário>` **antes** do subcomando. Com `--pessoa todas`, o comando roda para cada conta, em sequência.
+`--pessoa <usuário>` **antes** do subcomando. Com `--pessoa todas`, o comando roda para cada conta, em sequência,
+**exceto** `restaurar`, `exportar`, `apagar-dados`, `senha-dashboard`, `ia-nuvem` e `desconectar-whoop`: esses recusam
+`todas` e exigem uma pessoa.
 
 ## 1. 🔶 Contas (cerca de 30 minutos)
 1. **Oracle Cloud** (cloud.oracle.com → *Start for free*). Região de origem: **Brazil East (São Paulo)** ou
@@ -30,6 +32,8 @@ começando por letra), por exemplo `ana`. Em modo família, todo comando que age
 3. 🔶 **WHOOP**: entre com a sua conta de pulseira e, em **developer-dashboard.whoop.com**, com a mesma conta,
    confirme que consegue acessar o painel de desenvolvedor. O app é criado na etapa 9 da configuração (seção 6).
    Um único app serve a casa inteira; cada pessoa autoriza a própria conta WHOOP.
+4. **Quem administra é o dono** do app de desenvolvedor do WHOOP (Client ID e Client Secret ficam com ele) e da rede
+   Tailscale. Isso dá a quem administra acesso administrativo a essas contas, além do acesso à VM.
 
 ## 2. 🔶 Criar a máquina virtual
 No console da Oracle: *Compute → Instances → Create instance*.
@@ -74,9 +78,8 @@ git checkout claude/garmin-cirqa-health-monitoring-2mpc9g
 Dois cuidados antes de seguir:
 - O branch acima é o branch atual do repositório. O nome vem da fase em que o projeto era só Garmin. Confirme com
   quem mantém o repositório qual branch usar.
-- O roteiro de família (`configurar.sh --pessoa` e a restauração conta por conta) só existe nos commits que
-  contêm `deploy/oracle/configurar.sh` com essas opções. Em 09/12/2026 essas alterações ainda não estavam
-  commitadas na máquina de desenvolvimento. Confirme que o commit usado na VM as contém (`grep -- --pessoa deploy/oracle/configurar.sh`).
+- O roteiro de família (`configurar.sh --pessoa` e a restauração conta por conta) só existe a partir do commit que
+  contém essas opções. Confirme que o commit usado na VM as contém (`grep -- --pessoa deploy/oracle/configurar.sh`).
 
 ## 5. 🔶 Bucket para a cópia externa dos backups
 Siga `RECUPERACAO_DESASTRES.md`, passos 2 e 3: criar o bucket privado (com versionamento e regra de ciclo de
@@ -96,7 +99,7 @@ O script faz, nesta ordem (modo normal, primeira instalação), e pode ser repet
 | 1 | Constrói a imagem do contêiner (alguns minutos na primeira vez) | Nada |
 | 2 | Cria a estrutura de dados (`init`) | Nada |
 | 3 | Cria a sua conta: a primeira pessoa e administradora do servidor. Se já existir uma conta, mostra o usuário e segue | Digita o usuário e o nome a exibir; digita a senha do painel (10 caracteres ou mais), duas vezes, com a tela oculta |
-| 4 | Informa que a chave de recuperação vale para todas as contas da casa. Se ainda não existe, avisa que será gerada na etapa 5 | Nada |
+| 4 | Informa que a chave de recuperação vale para todas as contas da casa. Se ainda não existe, avisa que será gerada na etapa 5. **Quem administra fica com essa chave e, por isso, abre os backups de todas as contas, inclusive os objetos no bucket** | Nada |
 | 5 | Pede a URL do bucket (oculta) e confere a listagem. Se o bucket já tiver backups e a máquina for nova, para e indica `--recuperar`. Na primeira vez, gera a chave de recuperação, faz um backup do banco vazio, envia, confere e abre esse backup com a sua chave | Cola a URL; **guarda a chave `HMRK-…` no app Senhas**; cola a chave de volta para confirmar; cola a chave mais uma vez para abrir o backup de teste |
 | 6 | Verificações de segurança: permissões, painel só em `127.0.0.1`, contêiner sem root e somente leitura, chave pública presente, IA externa desligada, pulseira = WHOOP, Tailscale ligado, Funnel desligado. Para na primeira falha | Nada |
 | 7 | Mostra para onde os dados vão e pede autorização para receber dados reais | Digita `AUTORIZO`. Qualquer outra resposta encerra sem configurar o WHOOP |
@@ -127,10 +130,10 @@ tiver backups no bucket, a restauração não encontra nada e o roteiro para. Ao
 confere, com `--pessoa todas`, que o próximo backup e o envio externo funcionam. As etapas 6 a 10 são as mesmas
 do modo normal. Os backups não guardam os tokens do WHOOP nem o Client ID e o Client Secret: depois da
 recuperação, cada pessoa conecta a pulseira de novo (seção 7) e o app do WHOOP precisa ser informado na etapa 9.
+Um backup traz, autenticado no cabeçalho, a conta de origem, e só é restaurado nessa mesma conta (o comando recusa
+outra). Os backups guardam só o banco: os arquivos originais de exames (pasta `exames/`) não entram no backup.
 
-**Atenção ao identificar o administrador.** O script trata como administradora a **primeira pasta em ordem
-alfabética** dentro de `data/pessoas/`, não necessariamente quem instalou. Quando já existem outras contas
-da família, confira o usuário mostrado na etapa 3 antes de seguir.
+O script grava em `data/administrador` o usuário criado na etapa 3 e usa esse registro quando é executado de novo.
 
 ## 7. 🔶 Depois da configuração (administrador)
 Com a conta criada na etapa 3, a pasta `data/pessoas/` existe e o sistema passa a operar **em modo família**: todo
@@ -140,7 +143,9 @@ comando por pessoa precisa de `--pessoa <usuário>`. Sem ele, o comando recusa e
    Compartilhar → *Adicionar à Tela de Início*. Abra pelo ícone e, em Configurações, ative as notificações.
 2. **Conectar a pulseira:** no painel, toque em **Mais → Configurações**, role até **Fonte de dados e sistema** e
    toque em **Conectar WHOOP**. A página de consentimento do WHOOP abre. Autorize e volte ao painel. A tela
-   confirma a conexão, e a próxima sincronização traz os dados.
+   confirma a conexão, e a próxima sincronização traz os dados. **A conclusão tem de acontecer no mesmo navegador
+   ou aparelho que iniciou o pedido:** o pedido fica preso a esse navegador por um cookie de uso único, válido por
+   10 minutos. Por isso o endereço de consentimento não pode ser enviado a outra pessoa para ela autorizar.
 3. **Validação da API (sem valores):**
    ```bash
    docker compose run --rm healthmon healthmon --pessoa <usuário> validar-whoop
@@ -171,12 +176,10 @@ comando por pessoa precisa de `--pessoa <usuário>`. Sem ele, o comando recusa e
    meia-noite: pequenas diferenças são esperadas. Estresse, Body Battery e VO2 máx. não são fornecidos pelo WHOOP
    e não aparecem nessa lista.
 9. **Ensaio de recuperação** (obrigatório antes de confiar no backup): `RECUPERACAO_DESASTRES.md`, seção
-   "Recuperação completa em VM nova". **Em modo família, o ensaio rápido abaixo não deve ser usado como prova**:
-   pelo código lido (não executado), ele usa a configuração compartilhada, sem o prefixo de cada conta, e não acha
-   os backups das pessoas. O ensaio rápido, que não toca no banco em uso, é este (serve só para instalações de uma
-   conta, até ser corrigido):
+   "Recuperação completa em VM nova". O ensaio rápido, que não toca no banco em uso, é feito conta por conta
+   (troque `<usuário>`):
    ```bash
-   docker run --rm -it --log-driver none --tmpfs /tmp -v "$PWD/data:/data" -v "$PWD/deploy:/deploy:ro" healthmon:local bash /deploy/oracle/ensaio-recuperacao.sh
+   docker run --rm -it --log-driver none --tmpfs /tmp -e HEALTHMON_PESSOA=<usuário> -v "$PWD/data:/data" -v "$PWD/deploy:/deploy:ro" healthmon:local bash /deploy/oracle/ensaio-recuperacao.sh
    ```
 10. **Cópia independente da Oracle:** cada pessoa, em Mais → Configurações → Backup externo → *Baixar backup cifrado*,
     salva no app Arquivos (iCloud) uma vez por semana. O arquivo só abre com a chave de recuperação.
@@ -248,6 +251,10 @@ Use este roteiro para acrescentar **cada** pessoa depois da instalação do admi
 - **o sistema não é para menores de 18 anos**: a triagem bloqueia todas as áreas personalizadas para quem tem menos
   de 18 anos. O cadastro da conta não confere a idade. Não crie conta para menor de idade.
 - o limite do sistema é de 10 contas (`MAX_PEOPLE`, no código).
+- **Avisos:** cada pessoa recebe os próprios avisos **só por push no iPhone dela**, com conteúdo mínimo. Telegram e
+  e-mail não são usados no modo família, e os segredos de quem administra (Telegram, SMTP) não são herdados.
+- **Inteligência artificial externa:** o consentimento para IA em nuvem não pode ser dado pelo terminal no modo
+  família. A IA externa permanece desligada.
 
 1. 🔶 No terminal da VM:
    ```bash
@@ -258,8 +265,9 @@ Use este roteiro para acrescentar **cada** pessoa depois da instalação do admi
    reinicia o serviço.
 2. 🔶 **Convite na Tailscale:** painel da Tailscale → *Users → Invite*. Confira o limite de usuários do plano antes.
 3. 🔶 **No iPhone da pessoa:** app Tailscale ligado; no Safari, abrir o endereço do painel; entrar com o usuário e a
-   senha dela; tocar em **Mais → Configurações → Fonte de dados e sistema → Conectar WHOOP** e autorizar com a
-   conta WHOOP dela. Adicionar o painel à Tela de Início e ativar as notificações, se quiser.
+   senha dela (a senha foi digitada por ela na criação da conta); tocar em **Mais → Configurações → Fonte de dados e
+   sistema → Conectar WHOOP** e autorizar com a conta WHOOP dela, **no mesmo aparelho** (ver seção 7). Ela pode trocar
+   a senha em **Mais → Configurações → Senha**. Adicionar o painel à Tela de Início e ativar as notificações, se quiser.
 4. Você, no terminal, confere:
    ```bash
    docker compose run --rm healthmon healthmon pessoas
@@ -271,8 +279,9 @@ Use este roteiro para acrescentar **cada** pessoa depois da instalação do admi
 **Operação por pessoa.** Cada conta tem suas próprias tarefas (sincronização, relatórios, backup), identificadas
 com o usuário no nome. Reinicie o serviço depois de criar uma conta (o script já faz isso).
 
-**Senha de uma pessoa:** use `pessoa-senha`, que não leva `--pessoa`:
-`docker compose run --rm healthmon healthmon pessoa-senha <usuário>`. A própria pessoa deve digitar a nova senha.
+**Senha de uma pessoa:** a própria pessoa troca a senha no painel (**Mais → Configurações → Senha**). Quem
+administra só define a senha inicial e pode redefini-la com `pessoa-senha`, que não leva `--pessoa`:
+`docker compose run --rm healthmon healthmon pessoa-senha <usuário>`. Nesse caso, a própria pessoa digita a nova senha.
 
 **Remover uma pessoa:** `docker compose run --rm healthmon healthmon pessoa-remover <usuário>`. O comando pede que
 você digite `APAGAR <usuário>`, desconecta o WHOOP dela e apaga a pasta da conta, com o banco e os tokens. **Não
@@ -280,7 +289,8 @@ alcança** as cópias que já estão no bucket (`<usuário>/…`) nem as cópias
 bucket só podem ser apagados pelo console da Oracle (a PAR não apaga).
 
 ## Exportar, apagar e desativar tudo
-- Exportar os dados de uma conta em JSON (**o arquivo não é cifrado**):
+- Exportar os dados de uma conta em JSON (**o arquivo não é cifrado** e **não inclui os arquivos de exames**, que ficam
+  na pasta `exames/` da conta; só o banco é exportado). `exportar` recusa `--pessoa todas`:
   `docker compose run --rm healthmon healthmon --pessoa <usuário> exportar /data/exportacao-<usuário>.json`
 - Desconectar o WHOOP de uma conta (revoga o acesso no WHOOP e apaga os tokens do servidor):
   `docker compose run --rm healthmon healthmon --pessoa <usuário> desconectar-whoop`.

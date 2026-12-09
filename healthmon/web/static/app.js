@@ -91,8 +91,8 @@
   };
 
   // ---------------------------------------------------------------- navegação
-  const TITLES = { hoje: "Hoje", saude: "Saúde", treino: "Treino", nutricao: "Comida", mais: "Mais", metabolismo: "Metabolismo",
-    composicao: "Composição corporal", suplementos: "Suplementação", exames: "Exames laboratoriais", evolucao: "Evolução",
+  const TITLES = { hoje: "Hoje", saude: "Saúde", treino: "Treino", nutricao: "Comida", mais: "Mais", metabolismo: "Gasto de energia",
+    composicao: "Peso e composição", suplementos: "Suplementos", exames: "Exames de sangue", evolucao: "Evolução e objetivos",
     recomendacoes: "Recomendações", relatorios: "Relatórios", config: "Configurações", garmin: "Conferência com o app" };
   function go(tab, sub = null) { state.tab = tab; state.sub = sub; render(); window.scrollTo(0, 0); }
   $$("nav.tabs button").forEach((b) => (b.onclick = () => go(b.dataset.tab)));
@@ -239,19 +239,21 @@
     $("#subtitle").textContent = "Comparado ao seu próprio histórico";
     const [o, ins] = await Promise.all([api("/api/overview"), api(`/api/insights?days=${Math.max(state.days, 14)}`)]);
     const kpis = A.keys.filter((k) => o.avaliacoes[k]).map((k) => { const a = o.avaliacoes[k];
-      const cls = a.leitura === "favoravel" ? "fav" : a.leitura === "desfavoravel" ? "desf" : "";
-      const cmp = a.sentido === "sem_base" ? "construindo linha de base" : `${a.sentido === "acima" ? "↑ acima" : a.sentido === "abaixo" ? "↓ abaixo" : "= dentro"} · mediana ${fmtVal(k, a.mediana)}`;
-      return `<div class="kpi ${cls}"><div class="lbl">${esc(a.rotulo)}</div><div class="val">${fmtVal(k, a.valor)}</div><div class="cmp">${esc(cmp)}</div>${a.padrao !== "estavel" ? `<span class="tag ${a.padrao}">${a.padrao}</span>` : ""}</div>`; }).join("");
+      const st = a.leitura === "desfavoravel" ? [a.padrao === "persistente" ? "warn" : "bad", a.padrao === "persistente" ? "Fora há dias" : "Fora do normal"]
+        : a.leitura === "favoravel" ? ["good", "Acima do normal"] : a.sentido === "sem_base" ? ["", "Aprendendo"] : ["", "No seu normal"];
+      return `<button class="tile ${k === state.metric ? "sel" : ""}" data-metric="${k}"><span class="lbl">${esc(a.rotulo)}</span><div class="val sm">${fmtVal(k, a.valor)}</div><span class="pill ${st[0]}">${st[1]}</span>
+        ${a.mediana != null && a.sentido !== "sem_base" ? `<span class="usual">Seu normal: ${fmtVal(k, a.mediana)}</span>` : ""}</button>`; }).join("");
     const tr = ins.frases_tendencia.filter((s) => A.keys.some((k) => s.startsWith(META.metricas[k].rotulo)));
     view.innerHTML = `<div class="seg" role="tablist">${Object.entries(AREAS).map(([k, v]) => `<button data-area="${k}" class="${k === state.area ? "on" : ""}">${v.nome}</button>`).join("")}</div>
+      <div class="tiles">${kpis || `<p class="muted">Sem dados para hoje.</p>`}</div>
+      <h2>${esc(META.metricas[state.metric].rotulo)} ao longo do tempo</h2>
       ${periodBar(state.days)}
-      <div class="chips">${A.keys.map((k) => `<button data-metric="${k}" class="${k === state.metric ? "on" : ""}">${esc(META.metricas[k].rotulo)}</button>`).join("")}</div>
       <div class="card chart-card"><div class="chart-wrap"><canvas id="c-main"></canvas></div><p id="chart-note" class="muted small"></p></div>
+      <p class="small muted" style="margin:0 4px">Toque em um dos números acima para ver o gráfico dele.</p>
       ${state.area === "sono" ? `<h2>Fases do sono</h2><div class="card chart-card"><div class="chart-wrap short"><canvas id="c-sleep"></canvas></div></div>` : ""}
-      <h2>Hoje (${dateBR(o.dia)})</h2><div class="grid">${kpis || `<p class="muted">Sem dados para hoje.</p>`}</div>
       <h2>Tendências</h2><div class="card"><ul>${(tr.length ? tr : ["Nenhuma tendência estatisticamente consistente no período."]).map((s) => `<li>${esc(s)}</li>`).join("")}</ul>
         ${ins.regularidade_sono && state.area === "sono" ? `<p class="small">Horário mediano de dormir: <strong>${esc(ins.regularidade_sono.horario_mediano)}</strong> (±${ins.regularidade_sono.desvio_min} min).</p>` : ""}</div>
-      <h2>Análise estatística do indicador</h2><div class="card" id="stat"><p class="muted">Calculando…</p></div>
+      <details class="sheet"><summary>Análise estatística deste indicador</summary><div class="inner" id="stat"><p class="muted">Calculando…</p></div></details>
       ${state.area === "recuperacao" ? `<h2>Associações observadas</h2><div class="card"><ul>${(ins.frases_associacao.length ? ins.frases_associacao : ["Nenhuma associação moderada ou forte (ou dados insuficientes)."]).map((s) => `<li>${esc(s)}</li>`).join("")}</ul><p class="small muted">Associação não implica causa.</p></div>` : ""}`;
     $$("[data-area]").forEach((b) => (b.onclick = () => { state.area = b.dataset.area; render(); }));
     $$("[data-days]").forEach((b) => (b.onclick = () => { state.days = +b.dataset.days; render(); }));
@@ -292,52 +294,59 @@
     $("#subtitle").textContent = t.ativo ? `Plano ativo · ${t.ativo.dias_forca}×/semana` : "Sem plano ativo";
     const h = t.hoje, p = h.prontidao;
     const exHtml = (e, logging) => `<div class="ex"><h4>${esc(e.exercicio)}</h4>
-      <div class="meta">${e.series} ${e.series === 1 ? "série" : "séries"} × ${e.reps[0]}–${e.reps[1]} reps · RIR ${e.rir} · descanso ${e.descanso_s}s</div>
-      ${e.progressao ? `<div class="small"><strong>Carga:</strong> ${esc(e.progressao.texto)}</div>` : ""}
-      <details><summary>Técnica e alternativas</summary><div class="inner"><p>${esc(e.tecnica)}</p>${e.alternativas.length ? `<p>Alternativas: ${esc(e.alternativas.join("; "))}</p>` : ""}</div></details>
+      <div class="exmeta"><span><b>${e.series}</b> ${e.series === 1 ? "série" : "séries"}</span><span><b>${e.reps[0]}–${e.reps[1]}</b> repetições</span><span>descanso <b>${e.descanso_s}s</b></span><span>pare com <b>${e.rir}</b> de sobra</span></div>
+      ${e.progressao ? `<p class="small load">${esc(e.progressao.texto)}</p>` : ""}
+      <details><summary>${logging ? "Registrar série · técnica" : "Técnica e alternativas"}</summary><div class="inner">
       ${logging ? `<form class="f two logset" data-ex="${esc(e.chave)}"><label>Carga (kg)<input name="carga_kg" type="number" step="0.5" min="0" inputmode="decimal" required value="${e.progressao && e.progressao.carga_kg != null ? e.progressao.carga_kg : ""}"></label>
         <label>Repetições<input name="reps" type="number" min="1" max="100" inputmode="numeric" required></label>
-        <label>RIR (opcional)<input name="rir" type="number" min="0" max="10" inputmode="numeric"></label>
-        <button class="secondary" type="submit" style="align-self:end">Registrar série</button></form>` : ""}</div>`;
+        <label>Quantas sobraram? (opcional)<input name="rir" type="number" min="0" max="10" inputmode="numeric"></label>
+        <button class="secondary" type="submit" style="align-self:end">Registrar série</button></form>` : ""}
+      <p>${esc(e.tecnica)}</p>${e.alternativas.length ? `<p class="muted">Alternativas: ${esc(e.alternativas.join("; "))}</p>` : ""}</div></details></div>`;
     let today = "";
-    if (h.tipo === "forca") today = `<p class="small muted">${esc(h.semana || "")} · ~${h.sessao.duracao_min} min · ${esc(h.sessao.objetivo)}</p><p class="small">Aquecimento: ${esc(h.sessao.aquecimento)}</p>
-      ${(h.ajustes || []).map((a) => `<p class="notice">${esc(a)}</p>`).join("")}${h.sessao.exercicios.map((e) => exHtml(e, true)).join("")}`;
-    else if (h.tipo === "cardio") today = `<p>${h.cardio.duracao_min} min · ${esc(h.cardio.intensidade)}</p><p class="small muted">${esc(h.cardio.objetivo)}</p>${h.cardio.ajuste ? `<p class="notice">${esc(h.cardio.ajuste)}</p>` : ""}`;
-    else today = `<p>${esc(h.texto || "")}</p>`;
-    const planHtml = (pl) => pl.sessoes.map((s) => `<details><summary>${esc(s.nome)} · ~${s.duracao_min} min</summary><div class="inner">${s.exercicios.map((e) => exHtml(e, false)).join("")}</div></details>`).join("") +
+    if (h.tipo === "forca") today = `${(h.ajustes || []).map((a) => `<p class="notice">${esc(a)}</p>`).join("")}${h.sessao.exercicios.map((e) => exHtml(e, true)).join("")}`;
+    else if (h.tipo === "cardio") today = `<p class="lead">${h.cardio.duracao_min} min · ${esc(h.cardio.intensidade)}</p><p class="small muted">${esc(h.cardio.objetivo)}</p>${h.cardio.ajuste ? `<p class="notice">${esc(h.cardio.ajuste)}</p>` : ""}`;
+    else today = `<p class="lead">${esc(h.texto || "")}</p>`;
+    const planHtml = (pl) => pl.sessoes.map((s) => `<details><summary>${esc(s.nome)} · cerca de ${s.duracao_min} min</summary><div class="inner">${s.exercicios.map((e) => exHtml(e, false)).join("")}</div></details>`).join("") +
       `<p class="small"><strong>Cardio:</strong> ${pl.cardio.map((c) => `${esc(c.tipo)} ${c.duracao_min} min`).join(" · ") || "—"}</p>
        <p class="small"><strong>Periodização:</strong> ${pl.mesociclo.map((m) => esc(m.nome)).join(" → ")}</p>
        <p class="small"><strong>Progressão:</strong> ${esc(pl.progressao)}</p><p class="small">${esc(pl.mobilidade)}</p>
        <p class="small"><strong>Séries semanais por grupo:</strong> ${Object.entries(pl.series_semanais_por_grupo).map(([g, n]) => `${esc(g)} ${n}`).join(", ")}</p>
        ${pl.observacoes.map((o) => `<p class="notice">${esc(o)}</p>`).join("")}`;
+    const RD = { normal: ["good", "Corpo recuperado"], reduzido: ["bad", "Recuperação incompleta: treino mais leve"], recuperacao: ["warn", "Corpo pedindo descanso"], parar: ["warn", "Sintomas relatados"] }[p.nivel] || ["", "Sem dados suficientes"];
+    const metaLine = h.tipo === "forca" ? `cerca de ${h.sessao.duracao_min} min · ${h.sessao.exercicios.length} exercícios${h.semana ? " · " + esc(h.semana) : ""}` : "";
+    const susp = (cal.suspenso || []).length;
     view.innerHTML = `
       ${p.urgente ? `<div class="card alert urgent" role="alert"><h3>Procure atendimento</h3><p>${esc(URGENT_TXT)}</p></div>` : ""}
-      ${calibCard(cal)}
       ${t.bloqueio ? blockCard("Plano de treino suspenso", t.bloqueio, t.faltam) : ""}
       ${t.faltam.length && !t.bloqueio ? `<div class="notice">Para gerar um plano, complete o perfil: ${esc(t.faltam.join(", "))}. <button class="link" data-go="config">Abrir perfil</button></div>` : ""}
-      ${t.proposto ? `<div class="card alert"><h3>Plano proposto aguardando sua confirmação</h3><p class="small muted">Motivo: ${esc(t.proposto.motivo || "")}</p>${planHtml(t.proposto)}
-        <button class="primary" id="confirm-plan" data-id="${t.proposto.id}">Confirmar e ativar este plano</button></div>` : ""}
-      <h2>Hoje</h2><div class="card"><h3 class="sec">${esc(h.titulo)}</h3>
-        <p>${chip(p.confianca, CONF[p.confianca])} ${chip(p.nivel === "normal" ? "ok" : "media", "Prontidão: " + p.nivel)}</p>
-        <details><summary>Como a decisão foi tomada</summary><div class="inner"><ul>${(p.sinais.length ? p.sinais : ["Nenhum sinal desfavorável."]).map((s) => `<li>${esc(s)}</li>`).join("")}</ul><p>${esc(p.regra)}</p></div></details>${today}
-        <p class="notice">${esc(h.seguranca)}</p></div>
-      <h2>Registrar sessão</h2><div class="card"><form class="f two" id="log-session">
-        <label>Tipo<select name="tipo"><option value="forca">Força</option><option value="cardio">Cardio</option><option value="mobilidade">Mobilidade</option></select></label>
+      ${t.proposto ? `<div class="card"><span class="pill bad">Aguardando sua confirmação</span><h3 class="sec" style="margin-top:10px">Novo plano proposto</h3><p class="small muted">Motivo: ${esc(t.proposto.motivo || "")}</p>${planHtml(t.proposto)}
+        <button class="primary" id="confirm-plan" data-id="${t.proposto.id}" style="width:100%">Confirmar e ativar este plano</button></div>` : ""}
+      <section class="card today"><span class="pill ${RD[0]}">${esc(RD[1])}</span>
+        <h3 class="big-title">${esc(h.titulo)}</h3>${metaLine ? `<p class="muted small">${metaLine}</p>` : ""}
+        ${h.tipo === "forca" && h.sessao.aquecimento ? `<p class="small"><strong>Aquecimento:</strong> ${esc(h.sessao.aquecimento)}</p>` : ""}${today}
+        <details><summary>Por que essa recomendação?</summary><div class="inner"><ul>${(p.sinais.length ? p.sinais : ["Nenhum sinal desfavorável."]).map((x) => `<li>${esc(x)}</li>`).join("")}</ul><p>${esc(p.regra)}</p><p>${chip(p.confianca, CONF[p.confianca])}</p></div></details>
+        <p class="small muted">${esc(h.seguranca)}</p></section>
+      <details class="sheet"><summary>Registrar o treino que fiz</summary><div class="inner"><form class="f two" id="log-session">
+        <label>Tipo<select name="tipo"><option value="forca">Musculação</option><option value="cardio">Cardio</option><option value="mobilidade">Mobilidade</option></select></label>
         <label>Duração (min)<input name="duracao_min" type="number" min="1" max="400" inputmode="numeric"></label>
-        <label>Esforço percebido (RPE 1–10)<input name="rpe" type="number" min="1" max="10" inputmode="numeric"></label>
+        <label>Esforço (1 leve – 10 máximo)<input name="rpe" type="number" min="1" max="10" inputmode="numeric"></label>
         <label>Período<select name="periodo"><option value="manhã">Manhã</option><option value="tarde">Tarde</option><option value="noite">Noite</option></select></label>
-        <label class="full">Segui a recomendação de hoje? <select name="seguiu"><option value="">não informar</option><option value="1">Sim</option><option value="0">Não</option></select></label>
-        <button class="primary full" type="submit">Salvar sessão</button></form></div>
-      ${t.ativo ? `<h2>Plano ativo</h2><div class="card">${planHtml(t.ativo)}</div>` : ""}
-      <div class="card"><button class="secondary" id="propose-plan" ${t.faltam.length || t.bloqueio ? "disabled" : ""}>${t.ativo ? "Gerar nova proposta de plano" : "Gerar proposta de plano"}</button>
-        <p class="small muted">Qualquer mudança de plano só vale depois que você confirmar.</p></div>
-      <h2>Zonas de frequência cardíaca</h2><div class="card">${t.zonas.disponivel ? `<div class="tbl"><table><thead><tr><th>Zona</th><th>Faixa</th><th>Uso</th></tr></thead><tbody>${t.zonas.zonas.map((z) => `<tr><td>${z.zona}</td><td>${z.de}–${z.ate} bpm</td><td>${esc(z.uso)}</td></tr>`).join("")}</tbody></table></div>
-        ${t.zonas.aviso ? `<p class="notice">${esc(t.zonas.aviso)}</p>` : ""}<p class="small muted">FC máx. ${t.zonas.fc_max} bpm (${esc(t.zonas.origem)}); repouso ${t.zonas.fc_repouso} bpm; ${esc(t.zonas.metodo)}.</p>` : `<p class="muted">Informe a data de nascimento no perfil.</p>`}</div>
-      <h2>Últimos 7 dias</h2><div class="card"><p>${t.semana.sessoes.length} sessão(ões) · volume ${nf(t.semana.volume_total_kg)} kg</p>
-        <p class="small">${Object.entries(t.semana.series_por_grupo).map(([g, n]) => `${esc(g)}: ${n} séries`).join(" · ") || "Nenhuma série registrada."}</p>
-        <form class="f" id="hist"><label>Evolução de um exercício<select name="exercicio">${(t.ativo ? [...new Map(t.ativo.sessoes.flatMap((s) => s.exercicios).map((e) => [e.chave, e.exercicio])).entries()] : []).map(([k, n]) => `<option value="${esc(k)}">${esc(n)}</option>`).join("")}</select></label><button class="secondary" type="submit">Ver evolução</button></form>
+        <label class="full">Seguiu a recomendação de hoje? <select name="seguiu"><option value="">não informar</option><option value="1">Sim</option><option value="0">Não</option></select></label>
+        <button class="primary full" type="submit">Salvar treino</button></form></div></details>
+      <h2>Últimos 7 dias</h2>
+      <div class="tiles"><div class="tile"><span class="lbl">Treinos</span><div class="val">${t.semana.sessoes.length}</div></div>
+        <div class="tile"><span class="lbl">Carga levantada</span><div class="val">${nf(t.semana.volume_total_kg / 1000, 1)}<small>t</small></div></div></div>
+      ${Object.keys(t.semana.series_por_grupo).length ? `<div class="card"><p class="small muted" style="margin-top:0">Séries por grupo muscular</p><div class="tags">${Object.entries(t.semana.series_por_grupo).map(([g, n]) => `<span>${esc(g)} <b>${n}</b></span>`).join("")}</div></div>` : ""}
+      <div class="card"><form class="f" id="hist"><label>Evolução de um exercício<select name="exercicio">${(t.ativo ? [...new Map(t.ativo.sessoes.flatMap((x) => x.exercicios).map((e) => [e.chave, e.exercicio])).entries()] : []).map(([k, n]) => `<option value="${esc(k)}">${esc(n)}</option>`).join("")}</select></label><button class="secondary" type="submit">Ver evolução</button></form>
         <div id="hist-out"></div></div>
-      <div class="card"><h3 class="sec">Limites de segurança do sistema</h3><p class="small">Séries semanais por grupo: até ${Object.values(t.limites.max_series_grupo_semana).join("/")} (iniciante/intermediário/avançado) · HIIT: até ${t.limites.max_hiit_semana}×/semana · aumento de carga por progressão: até ${t.limites.max_aumento_carga_pct}% · no máximo ${t.limites.max_sessoes_semana} sessões por semana (força + cardio). Esses limites não mudam sozinhos.</p>${evid(t.evidencias)}</div>`;
+      <h2>Mais sobre o seu treino</h2>
+      ${t.ativo ? `<details class="sheet"><summary>Meu plano da semana</summary><div class="inner">${planHtml(t.ativo)}</div></details>` : ""}
+      <details class="sheet"><summary>Zonas de frequência cardíaca</summary><div class="inner">${t.zonas.disponivel ? `<div class="tbl"><table><thead><tr><th>Zona</th><th>Faixa</th><th>Uso</th></tr></thead><tbody>${t.zonas.zonas.map((z) => `<tr><td>${z.zona}</td><td>${z.de}–${z.ate} bpm</td><td>${esc(z.uso)}</td></tr>`).join("")}</tbody></table></div>
+        ${t.zonas.aviso ? `<p class="notice">${esc(t.zonas.aviso)}</p>` : ""}<p class="small muted">FC máx. ${t.zonas.fc_max} bpm (${esc(t.zonas.origem)}); repouso ${t.zonas.fc_repouso} bpm; ${esc(t.zonas.metodo)}.</p>` : `<p class="muted">Ainda não há dados suficientes: ${esc((t.zonas.faltam || []).join(", ") || "informe a data de nascimento no perfil")}.</p>`}</div></details>
+      <details class="sheet"><summary>Limites de segurança e evidências</summary><div class="inner"><p class="small">Séries semanais por grupo: até ${Object.values(t.limites.max_series_grupo_semana).join("/")} (iniciante/intermediário/avançado) · treino intervalado intenso: até ${t.limites.max_hiit_semana}×/semana · aumento de carga: até ${t.limites.max_aumento_carga_pct}% por vez · no máximo ${t.limites.max_sessoes_semana} sessões por semana. Esses limites não mudam sozinhos.</p>${evid(t.evidencias)}</div></details>
+      <div class="card"><button class="secondary" id="propose-plan" style="width:100%" ${t.faltam.length || t.bloqueio ? "disabled" : ""}>${t.ativo ? "Pedir um novo plano" : "Criar meu plano"}</button>
+        <p class="small muted">Qualquer mudança de plano só vale depois que você confirmar.</p></div>
+      ${susp ? calibCard(cal) : ""}`;
     wireNav();
     const conf = $("#confirm-plan"); if (conf) conf.onclick = async () => { await post(`/api/treino/confirmar/${conf.dataset.id}`); toast("Plano ativado"); render(); };
     $("#propose-plan").onclick = async () => { try { await post("/api/treino/propor", {}); toast("Proposta criada: revise e confirme"); render(); } catch (e) { toast(e.message); } };
@@ -355,34 +364,41 @@
   async function vNutricao() {
     const n = await api("/api/nutricao");
     const s = n.resumo, rev = n.revisao, c = rev.calculada || {};
-    $("#subtitle").textContent = s.meta ? `Meta: ${nf(s.meta.kcal)} kcal · ${s.meta.proteina_g} g proteína` : "Sem meta confirmada";
+    $("#subtitle").textContent = new Date(s.dia + "T12:00:00").toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
     const tgt = (t) => `<div class="row"><span>Calorias</span><span class="r">${nf(t.kcal)} kcal</span></div>
       <div class="row"><span>Proteína<small>${t.proteina_faixa_g_kg[0]}–${t.proteina_faixa_g_kg[1]} g/kg na literatura</small></span><span class="r">${t.proteina_g} g</span></div>
       <div class="row"><span>Carboidrato</span><span class="r">${t.carboidrato_g} g</span></div><div class="row"><span>Gordura</span><span class="r">${t.gordura_g} g</span></div>
-      <div class="row"><span>Fibra</span><span class="r">${t.fibra_g == null ? "sem meta (evidência não verificada)" : t.fibra_g + " g"}</span></div><div class="row"><span>Água (referência geral)</span><span class="r">${t.agua_ml == null ? "sem meta (evidência não verificada)" : nf(t.agua_ml) + " ml"}</span></div>
+      <div class="row wrap"><span>Fibra</span><span class="r">${t.fibra_g == null ? "sem meta (evidência não verificada)" : t.fibra_g + " g"}</span></div><div class="row wrap"><span>Água</span><span class="r">${t.agua_ml == null ? "sem meta (evidência não verificada)" : nf(t.agua_ml) + " ml"}</span></div>
       <p class="small">${esc(t.por_refeicao.texto)}. Balanço: ${t.balanco_kcal > 0 ? "+" : ""}${nf(t.balanco_kcal)} kcal sobre um gasto estimado de ${nf(t.tdee.kcal)} kcal (${nf(t.tdee.intervalo[0])}–${nf(t.tdee.intervalo[1])}).</p>
       ${t.observacoes.map((o) => `<p class="notice">${esc(o)}</p>`).join("")}<p class="small muted">${esc(t.limitacoes)}</p>`;
+    const m = s.meta, tot = s.total, pct = m && m.kcal ? 100 * tot.kcal / m.kcal : 0, left = m ? Math.round(m.kcal - tot.kcal) : null;
+    const mac = (lbl, cur, goal) => `<div><small>${lbl}</small><b>${nf(cur)}<span> / ${nf(goal)} g</span></b><div class="bar ${goal && cur / goal > 1.08 ? "over" : ""}"><i style="width:${goal ? Math.min(100, 100 * cur / goal) : 0}%"></i></div></div>`;
     view.innerHTML = `
-      ${rev.estado === "indisponivel" ? blockCard("Meta nutricional indisponível", c.bloqueio || (c.faltam && c.faltam.length ? "Faltam informações para calcular a meta." : "Metas não calculadas no momento."), [...(c.faltam || []), ...(c.evidencia_pendente || [])]) : ""}
-      ${rev.estado === "proposta" ? `<div class="card alert"><h3>Proposta de meta aguardando confirmação</h3><p class="small">${esc(rev.motivo)}</p>${tgt(c)}
-        <button class="primary" id="confirm-meta">Confirmar esta meta</button></div>` : ""}
-      ${s.meta && rev.estado !== "proposta" ? `<h2>Meta em vigor</h2><div class="card">${tgt(s.meta)}${chip(s.meta.confianca, CONF[s.meta.confianca])}</div>` : ""}
-      <h2>Refeições de ${dateBR(s.dia)}</h2><div class="card">
-        ${s.refeicoes.length ? s.refeicoes.map((m) => `<div class="row"><span>${esc(m.description)}<small>${esc(m.time || "")} P ${nf(m.protein_g)} · C ${nf(m.carb_g)} · G ${nf(m.fat_g)}${m.uncertainty_pct ? ` · incerteza ±${nf(m.uncertainty_pct)}%` : ""}</small></span>
-          <span class="r">${nf(m.kcal)} kcal<br><button class="danger" data-del="${m.id}">remover</button></span></div>`).join("") : `<p class="empty">Nenhuma refeição registrada hoje.</p>`}
-        <div class="row"><strong>Total</strong><span class="r"><strong>${nf(s.total.kcal)} kcal</strong><small>P ${nf(s.total.protein_g)} · C ${nf(s.total.carb_g)} · G ${nf(s.total.fat_g)} · fibra ${nf(s.total.fiber_g)}</small></span></div></div>
-      <h2>Registrar por texto</h2><div class="card">
-        ${n.alimentos_na_base ? "" : `<p class="notice">A base de alimentos está vazia. No servidor, rode <code>healthmon alimentos baixar-taco</code> para importar a tabela TACO, ou use o registro manual abaixo.</p>`}
-        <form class="f" id="meal-text"><label>O que você comeu, com quantidades<textarea name="texto" rows="2" placeholder="150 g frango grelhado, 200 g arroz cozido, 1 banana" required></textarea></label>
-        <div class="hstack"><button class="secondary" type="button" id="preview">Pré-visualizar</button><button class="primary" type="submit">Registrar</button></div></form><div id="preview-out"></div></div>
-      <h2>Registro manual</h2><div class="card"><form class="f two" id="meal-manual">
-        <label class="full">Descrição<input name="descricao" required maxlength="200"></label>
-        <label>Calorias<input name="kcal" type="number" min="0" max="6000" inputmode="numeric" required></label><label>Proteína (g)<input name="proteina_g" type="number" min="0" step="0.1" inputmode="decimal"></label>
-        <label>Carboidrato (g)<input name="carboidrato_g" type="number" min="0" step="0.1" inputmode="decimal"></label><label>Gordura (g)<input name="gordura_g" type="number" min="0" step="0.1" inputmode="decimal"></label>
-        <button class="primary full" type="submit">Salvar</button></form></div>
-      <h2>Qualidade do registro</h2><div class="card"><ul>${(n.consistencia.length ? n.consistencia : ["Sem inconsistências detectadas."]).map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
-        <p class="small muted">Registro por foto: ${esc(n.foto.motivo)}</p></div>
-      <div class="card"><h3 class="sec">Limites de segurança</h3><p class="small">Déficit máximo de ${n.limites.deficit_max_pct}% do gasto estimado · perda máxima de ${n.limites.perda_max_pct_semana}% do peso por semana · piso de ${n.limites.piso_kcal.masculino}/${n.limites.piso_kcal.feminino} kcal (homens/mulheres) · ajuste máximo de ${n.limites.ajuste_max_kcal} kcal por revisão. Finalidade informativa; não substitui nutricionista.</p>${evid(n.evidencias)}</div>`;
+      ${rev.estado === "indisponivel" ? blockCard("Meta de alimentação indisponível", c.bloqueio || (c.faltam && c.faltam.length ? "Faltam informações para calcular a meta." : "Metas não calculadas no momento."), [...(c.faltam || []), ...(c.evidencia_pendente || [])]) : ""}
+      ${rev.estado === "proposta" ? `<div class="card"><span class="pill bad">Aguardando sua confirmação</span><h3 class="sec" style="margin-top:10px">Nova meta proposta</h3><p class="small">${esc(rev.motivo)}</p>${tgt(c)}
+        <button class="primary" id="confirm-meta" style="width:100%">Confirmar esta meta</button></div>` : ""}
+      ${m ? `<section class="card"><div class="kcal"><b>${nf(tot.kcal)}</b><span>de ${nf(m.kcal)} kcal hoje</span></div>
+        <div class="bar big ${pct > 108 ? "over" : ""}"><i style="width:${Math.min(100, pct)}%"></i></div>
+        <p class="small muted" style="margin:0">${left > 0 ? `Faltam ${nf(left)} kcal para a meta` : left < 0 ? `${nf(-left)} kcal acima da meta` : "Meta atingida"}</p>
+        <div class="macro">${mac("Proteína", tot.protein_g, m.proteina_g)}${mac("Carboidrato", tot.carb_g, m.carboidrato_g)}${mac("Gordura", tot.fat_g, m.gordura_g)}</div></section>`
+        : `<section class="card"><div class="kcal"><b>${nf(tot.kcal)}</b><span>kcal registradas hoje</span></div><p class="small muted">Sem meta em vigor.</p></section>`}
+      <details class="sheet" open><summary>Registrar o que comi</summary><div class="inner">
+        ${n.alimentos_na_base ? "" : `<p class="notice">A base de alimentos ainda está vazia no servidor. Por enquanto, use "Informar os valores".</p>`}
+        <form class="f" id="meal-text"><label>Escreva o que comeu, com as quantidades<textarea name="texto" rows="2" placeholder="150 g frango grelhado, 200 g arroz cozido, 1 banana" required></textarea></label>
+        <div class="hstack"><button class="primary" type="submit" style="flex:1">Registrar</button><button class="secondary" type="button" id="preview">Conferir antes</button></div></form><div id="preview-out"></div>
+        <details><summary>Informar os valores eu mesmo</summary><div class="inner"><form class="f two" id="meal-manual">
+          <label class="full">Descrição<input name="descricao" required maxlength="200"></label>
+          <label>Calorias<input name="kcal" type="number" min="0" max="6000" inputmode="numeric" required></label><label>Proteína (g)<input name="proteina_g" type="number" min="0" step="0.1" inputmode="decimal"></label>
+          <label>Carboidrato (g)<input name="carboidrato_g" type="number" min="0" step="0.1" inputmode="decimal"></label><label>Gordura (g)<input name="gordura_g" type="number" min="0" step="0.1" inputmode="decimal"></label>
+          <button class="secondary full" type="submit">Salvar</button></form></div></details></div></details>
+      <h2>Refeições de hoje</h2><div class="card">
+        ${s.refeicoes.length ? s.refeicoes.map((r) => `<div class="meal"><div class="t"><b>${esc(r.description)}</b><small>${r.time ? esc(r.time) + " · " : ""}proteína ${nf(r.protein_g)} g · carbo ${nf(r.carb_g)} g · gordura ${nf(r.fat_g)} g${r.uncertainty_pct ? ` · ±${nf(r.uncertainty_pct)}%` : ""}</small></div>
+          <div class="k">${nf(r.kcal)} kcal<button class="danger" data-del="${r.id}">remover</button></div></div>`).join("") : `<p class="empty">Nada registrado hoje ainda.</p>`}</div>
+      ${n.consistencia.length ? `<div class="card"><h3 class="sec">Vale conferir</h3><ul>${n.consistencia.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}
+      <h2>Mais sobre a sua alimentação</h2>
+      ${m && rev.estado !== "proposta" ? `<details class="sheet"><summary>Minha meta e como foi calculada</summary><div class="inner">${tgt(m)}${chip(m.confianca, CONF[m.confianca])}</div></details>` : ""}
+      <details class="sheet"><summary>Limites de segurança e evidências</summary><div class="inner"><p class="small">Redução máxima de ${n.limites.deficit_max_pct}% do gasto estimado · perda máxima de ${n.limites.perda_max_pct_semana}% do peso por semana · piso de ${n.limites.piso_kcal.masculino}/${n.limites.piso_kcal.feminino} kcal (homens/mulheres) · ajuste máximo de ${n.limites.ajuste_max_kcal} kcal por revisão. Finalidade informativa; não substitui nutricionista.</p>
+        <p class="small muted">Registro por foto: ${esc(n.foto.motivo)}</p>${evid(n.evidencias)}</div></details>`;
     wireNav();
     const cm = $("#confirm-meta"); if (cm) cm.onclick = async () => { await post("/api/nutricao/confirmar"); toast("Meta confirmada"); render(); };
     $$("[data-del]").forEach((b) => (b.onclick = async () => { await api(`/api/refeicoes/${b.dataset.del}`, { method: "DELETE" }); render(); }));
@@ -396,14 +412,23 @@
 
   // ---------------------------------------------------------------- MAIS
   async function vMais() {
-    $("#subtitle").textContent = "Todas as áreas";
-    const items = [["metabolismo", "Metabolismo", "TMB, gasto diário e incerteza"], ["composicao", "Composição corporal", "Peso, gordura e tendência"],
-      ["suplementos", "Suplementação", "Avaliação por evidência"], ["exames", "Exames laboratoriais", "Registro e tendências"],
-      ["evolucao", "Evolução", "Objetivos, períodos e experimentos"], ["recomendacoes", "Recomendações", "Plano do dia e histórico"],
-      ["relatorios", "Relatórios", "Diário, noturno, semanal, mensal"], ["garmin", "Conferência com o app", `Compare com o ${META.app}`],
-      ["config", "Configurações", "Perfil, triagem, backup, sistema"]];
-    view.innerHTML = `<div class="menu">${items.map(([k, t, d]) => `<button data-go="${k}"><b>${t}</b><small>${d}</small></button>`).join("")}</div>
-      <p class="small muted" style="margin-top:16px">${esc(META.aviso)}</p>`;
+    $("#subtitle").textContent = META.pessoa ? `Conta de ${META.pessoa}` : "Todas as áreas";
+    const ic = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+    const groups = [["Acompanhar", [
+        ["recomendacoes", "Recomendações de hoje", "O porquê de cada orientação", '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/>'],
+        ["relatorios", "Relatórios", "Manhã, noite, semana e mês", '<path d="M6 3h9l4 4v14H6z"/><path d="M9 12h7M9 16h7M9 8h3"/>'],
+        ["evolucao", "Evolução e objetivos", "Seu progresso ao longo do tempo", '<path d="M4 19V5M4 19h16M8 15l3-4 3 2 5-7"/>']]],
+      ["Corpo", [
+        ["composicao", "Peso e composição", "Peso, gordura e tendência", '<circle cx="12" cy="7" r="3"/><path d="M6 21v-2a6 6 0 0 1 12 0v2"/>'],
+        ["metabolismo", "Gasto de energia", "Quanto seu corpo gasta por dia", '<path d="M12 3c1 3 4 4.5 4 8a4 4 0 0 1-8 0c0-1.500.5-2.500 1.500-3.500C9.500 9 11 6 12 3z"/>'],
+        ["exames", "Exames de sangue", "Registro e tendências", '<path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.800 3h10.400a2 2 0 0 0 1.800-3l-5-9V3"/>'],
+        ["suplementos", "Suplementos", "O que a ciência diz para o seu caso", '<rect x="4" y="9" width="16" height="6" rx="3"/><path d="M12 9v6"/>']]],
+      ["Sistema", [
+        ["garmin", "Conferência com o app", `Compare com o ${META.app}`, '<path d="M4 12l5 5L20 6"/>'],
+        ["config", "Configurações", "Perfil, pulseira, backup e senha", '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>']]]];
+    view.innerHTML = groups.map(([g, items]) => `<h2>${g}</h2><div class="plan">${items.map(([k, t, d, svg]) =>
+      `<button class="plan-row" data-go="${k}"><span class="ico">${ic(svg.replace(/\.(\d)00/g, ".$1"))}</span><span class="txt"><b>${esc(t)}</b><small>${esc(d)}</small></span><span class="chev">›</span></button>`).join("")}</div>`).join("") +
+      `<p class="subtle">${esc(META.aviso)}</p>`;
     wireNav();
   }
   const rangeBar = (lo, hi, v, min, max) => { const p = (x) => Math.max(0, Math.min(100, 100 * (x - min) / (max - min || 1)));

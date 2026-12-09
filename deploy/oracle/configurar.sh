@@ -36,7 +36,8 @@ sudo mkdir -p data && sudo chown 10001:10001 data && sudo chmod 700 data
 if [ "$MODO" = "--pessoa" ]; then
   say "Nova conta da família"
   echo "A própria pessoa deve digitar a senha dela. Você, como administrador do servidor, tem acesso técnico aos"
-  echo "arquivos de todos: avise a pessoa disso antes de criar a conta. O sistema não aceita menores de 18 anos."
+  echo "arquivos de todos: avise a pessoa disso antes de criar a conta. As recomendações são só para adultos: com data"
+  echo "de nascimento de menor de 18 anos, o painel só descreve os dados e não recomenda nada."
   [ "$(ask 'A pessoa está ciente e de acordo? Digite SIM:')" = "SIM" ] || { echo "Nada foi criado."; exit 0; }
   nova_pessoa
   $RUN --pessoa "$PID_NOVO" alimentos baixar-taco || echo "Tabela TACO não baixada agora (pode repetir depois)."
@@ -53,8 +54,13 @@ say "2 Criando a estrutura de dados…"
 $RUN init >/dev/null
 
 say "3 Sua conta (você é a primeira pessoa e quem administra o servidor)"
-ADMIN=$(sudo ls data/pessoas 2>/dev/null | head -1 || true)
-if [ -n "$ADMIN" ]; then echo "Já existe: $ADMIN"; else nova_pessoa; ADMIN="$PID_NOVO"; fi
+ADMIN=$(sudo cat data/administrador 2>/dev/null || true)          # gravado na primeira instalação
+if [ -n "$ADMIN" ] && sudo test -d "data/pessoas/$ADMIN"; then
+  echo "Já existe: $ADMIN"
+else
+  nova_pessoa; ADMIN="$PID_NOVO"
+  echo "$ADMIN" | sudo tee data/administrador >/dev/null && sudo chown 10001:10001 data/administrador && sudo chmod 600 data/administrador
+fi
 P="--pessoa $ADMIN"
 
 if [ "$MODO" = "--recuperar" ]; then

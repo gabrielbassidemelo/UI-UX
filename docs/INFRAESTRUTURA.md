@@ -16,7 +16,7 @@ acesso pelo iPhone; dados de saúde protegidos; reaproveitar o código existente
 | Tempo de resposta da API | 10–350 ms |
 | Banco com 1 ano de dados sintéticos | 1,3 MB (com respostas reais da Garmin, estimo dezenas de MB por ano; não medido) |
 | Imagem Docker | 293 MB |
-| Requisições à Garmin | 12 por dia sincronizado; ~290/dia no ritmo de 2 em 2 horas (teto configurável de 600) |
+| Requisições à pulseira (WHOOP) | 4 por sincronização por pessoa; algumas dezenas por dia (limite do WHOOP: 10.000 por dia para o app) |
 
 ## Alternativa A — Oracle Cloud Always Free (escolhida)
 Uma máquina virtual que roda o sistema exatamente como está: Python, Docker, SQLite, agendador, backups e
@@ -81,7 +81,7 @@ pública e é a mais simples de migrar.
 1. Criar a conta Oracle Cloud (cartão para verificação), sem converter para Pay As You Go.
 2. Criar a conta Tailscale e instalar o app no iPhone.
 3. Criar o bucket e a URL de acesso para os backups e guardar a chave de recuperação.
-4. Gerar a chave pessoal da Garmin e digitá-la **no terminal do servidor**, nunca no chat.
+4. Criar o app no site de desenvolvedores do WHOOP e digitar o Client ID e o Client Secret **no terminal do servidor**, nunca no chat.
 5. Autorizar o envio dos seus dados reais para a VM. Sem essa autorização, nada é implantado.
 
 ## Fontes

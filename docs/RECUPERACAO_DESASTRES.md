@@ -13,7 +13,9 @@
 **Modo família (atualizado em 09/12/2026):** cada conta gera e envia os próprios backups. No bucket, os objetos
 de cada pessoa têm o prefixo `<usuário>/` (por exemplo, `<usuário>/healthmon-AAAAMMDD-HHMMSS.hmbk`). Por padrão,
 **todas as contas usam a chave de recuperação da casa**, a mesma da instalação. Uma pessoa pode gerar uma chave
-só dela (seção 1). Quem guarda a chave da casa abre os backups de todas as contas que a usam.
+só dela (seção 1). **Quem administra fica com a chave da casa e abre os backups de todas as contas que a usam,
+inclusive os objetos no bucket.** Um backup traz, autenticado no cabeçalho, a conta de origem, e só é restaurado
+nessa mesma conta. Os backups guardam só o banco: os arquivos originais de exames (pasta `exames/`) não entram.
 
 Limites honestos dessa proteção:
 - Quem roubar o bucket ou a PAR só obtém arquivo cifrado.
@@ -71,12 +73,13 @@ bucket e pede a chave mais uma vez para abrir esse backup. Essa chave é **da ca
 
 **Chave própria de uma pessoa (opcional):**
 ```bash
-docker run --rm -it --log-driver none -v "$PWD/data:/data" healthmon:local healthmon --pessoa <usuário> chaves-recuperacao --forcar
+docker run --rm -it --log-driver none -v "$PWD/data:/data" healthmon:local healthmon --pessoa <usuário> chaves-recuperacao
 ```
-Pelo código lido, o `--forcar` é necessário aqui: sem ele, o comando enxerga a chave da casa como existente e
-recusa. A chave pública é gravada na pasta da pessoa (`data/pessoas/<usuário>/`), e os backups novos dela passam a
-usar essa chave. Os backups antigos continuam exigindo a chave que os criou. Este caminho não foi testado pela
-linha de comando; a regra de gravação está coberta por teste automatizado com dados sintéticos.
+Se a conta ainda não tem chave própria, o comando gera uma e a grava na pasta da pessoa (`data/pessoas/<usuário>/`);
+a chave da casa não muda. Os backups novos da conta passam a usar a chave própria, e os antigos continuam exigindo a
+chave que os criou. Use `--forcar` só para substituir uma chave própria já existente. Este caminho não foi executado
+com a linha de comando: o comportamento vem da leitura do código e da regra de gravação coberta por teste automatizado
+com dados sintéticos.
 
 ### 2. Criar o bucket
 
@@ -136,25 +139,25 @@ banco vazio. O script detecta esse caso e para. Use o modo de recuperação:
    restauração.
 4. O script segue para a autorização e pede o Client ID e o Client Secret do WHOOP (eles **não** fazem parte do
    backup) e inicia o serviço. Os tokens do WHOOP também não fazem parte do backup: cada pessoa reconecta a própria
-   pulseira pelo painel (**Mais → Configurações → Fonte de dados e sistema → Conectar WHOOP**).
+   pulseira pelo painel (**Mais → Configurações → Fonte de dados e sistema → Conectar WHOOP**), no mesmo aparelho em
+   que o pedido for iniciado.
 5. Importe os dias posteriores ao backup, conta por conta: `docker compose run --rm healthmon healthmon --pessoa <usuário> historico --dias 7`.
 6. Confira no painel os últimos dias, perfil, exames e treinos de cada conta.
 
 Para restaurar sobre um servidor que continua de pé (banco corrompido): `docker compose stop healthmon`, depois
 `docker run --rm -it --log-driver none -v "$PWD/data:/data" healthmon:local healthmon --pessoa <usuário> restaurar` e
-`docker compose up -d`. Em modo família, o `--pessoa` é obrigatório. A restauração é recusada com o serviço em
+`docker compose up -d`. Em modo família, o `--pessoa` é obrigatório, e o comando recusa um backup de outra conta. A restauração é recusada com o serviço em
 execução, e o banco anterior fica preservado na pasta da conta como `healthmon.antes-restauracao-<data>.db`.
 
 Para **ensaiar** sem tocar no banco em uso:
 ```bash
-docker run --rm -it --log-driver none --tmpfs /tmp -v "$PWD/data:/data" -v "$PWD/deploy:/deploy:ro" healthmon:local bash /deploy/oracle/ensaio-recuperacao.sh
+docker run --rm -it --log-driver none --tmpfs /tmp -e HEALTHMON_PESSOA=<usuário> -v "$PWD/data:/data" -v "$PWD/deploy:/deploy:ro" healthmon:local bash /deploy/oracle/ensaio-recuperacao.sh
 ```
 Baixa o backup mais recente, pede a chave com a tela oculta, restaura em diretório temporário, mostra as contagens e
 apaga. Faça uma vez após configurar e a cada trimestre. O ensaio mais forte é o da lista acima, numa VM descartável.
 
-**Modo família: este ensaio rápido não serve como prova.** Pelo código lido (não executado), o script usa a
-configuração compartilhada, sem o prefixo `<usuário>/`, e não encontra os backups das contas. Até ser corrigido e
-testado, ensaie as contas da família com `--recuperar` numa VM nova e descartável.
+No modo família o ensaio é feito conta por conta: troque `<usuário>` pela conta a ensaiar (o script procura os
+backups sob o prefixo dela no bucket). Esse caminho não foi executado contra um bucket real.
 
 ## RPO de 24 horas e o que o invalida
 

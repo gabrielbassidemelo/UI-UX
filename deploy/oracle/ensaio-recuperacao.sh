@@ -42,6 +42,12 @@ from healthmon.config import load_config
 tmp = Path(sys.argv[1])
 key = os.fdopen(3).read().strip()
 cfg = load_config()
+from healthmon import people
+if people.enabled(cfg):                      # modo família: os backups ficam sob o prefixo <usuário>/
+    p = people.People(cfg).get(os.environ.get("HEALTHMON_PESSOA"))
+    if p is None:
+        sys.exit("Modo família: informe a conta com -e HEALTHMON_PESSOA=<usuário>. Contas: " + ", ".join(people.People(cfg).ids()))
+    cfg = p.cfg
 
 if not offsite.configured(cfg):
     sys.exit("OCI_PAR_URL não está configurada em secrets.env (ou no ambiente).")

@@ -26,9 +26,9 @@ nela; o que é da casa fica em `data/` (configuração e segredos compartilhados
 ### Quem tem acesso técnico
 | Quem | O que consegue ver |
 |---|---|
-| **Você, administrador do servidor** | **Alcança os arquivos de todas as contas**: bancos, tokens do WHOOP, backups e relatórios de cada pessoa. Quem opera a VM (usuário `ubuntu`, com `sudo` e grupo `docker`) lê tudo. A separação entre as contas vale no painel e no código, não contra quem administra a VM |
+| **Você, administrador do servidor** | **Alcança os arquivos de todas as contas**: bancos, tokens do WHOOP, backups e relatórios de cada pessoa. Quem opera a VM (usuário `ubuntu`, com `sudo` e grupo `docker`) lê tudo. A separação entre as contas vale no painel e no código, não contra quem administra a VM. Quem administra também é **dono do app de desenvolvedor do WHOOP** (Client ID e Client Secret) e da **rede Tailscale** |
 | **Cada pessoa da família** | Só a própria conta, pelo painel (login por usuário e senha; cada requisição fica ligada à conta da sessão). Não tem acesso técnico aos arquivos de outras pessoas, mas o administrador tem |
-| **WHOOP** | Tudo o que a pulseira e a conta WHOOP registram. É a **origem** dos dados. O sistema só lê, com os escopos `read:recovery`, `read:cycles`, `read:sleep`, `read:workout` e `offline`; nome, e-mail e medidas corporais não são pedidos |
+| **WHOOP** | Tudo o que a pulseira e a conta WHOOP registram. É a **origem** dos dados. O sistema só lê, com os escopos `read:recovery`, `read:cycles`, `read:sleep`, `read:workout` e `offline`; nome, e-mail e medidas corporais não são pedidos. A conexão só se conclui no mesmo navegador que a iniciou (cookie de uso único, 10 minutos) |
 | **Oracle** | Opera a VM e o bucket. Com acesso de administrador à infraestrutura, o disco da VM é legível (cifragem com chaves da Oracle). No bucket só há arquivo cifrado com chave que a Oracle não tem |
 | **Tailscale** | Não vê conteúdo (cifrado de ponta a ponta). Vê metadados: seus aparelhos, endereços e horários. O nome `.ts.net` do painel aparece em registros públicos de certificados |
 | **Apple** | Entrega as notificações; vê que houve uma notificação e quando. O conteúdo é cifrado e genérico |
@@ -39,7 +39,9 @@ nela; o que é da casa fica em `data/` (configuração e segredos compartilhados
 1. Pedidos de leitura à API do WHOOP, com o token de cada pessoa conectada. Ao desconectar, um pedido de
    revogação do acesso (`DELETE` no WHOOP).
 2. O backup do dia de cada conta, já cifrado, para o seu bucket, sob o prefixo `<usuário>/`.
-3. Notificações curtas para os iPhones ("há um novo relatório"), sem valores de saúde por padrão.
+3. Notificações curtas, **só por push no iPhone de cada pessoa** ("há um novo relatório"), sem valores de saúde. No modo
+   família, Telegram e e-mail não são usados, e os segredos de quem administra (Telegram, SMTP) não são herdados por
+   outras contas.
 4. Na instalação e em atualizações: download de pacotes e da tabela de alimentos (sem dados pessoais).
 
 Nada mais. Não há telemetria. Os testes automatizados verificam que o relatório de validação do WHOOP não
@@ -54,11 +56,11 @@ só os arquivos da interface, não as respostas com dados.
 ### Seus controles
 | Você quer | Como |
 |---|---|
-| Exportar tudo de uma conta (o arquivo **não é cifrado**) | `healthmon --pessoa <usuário> exportar /data/exportacao.json` |
+| Exportar tudo de uma conta (o arquivo **não é cifrado**; só o banco, sem os arquivos de exames da pasta `exames/`) | `healthmon --pessoa <usuário> exportar /data/exportacao.json` (não aceita `--pessoa todas`) |
 | Apagar os dados de uma conta | Antes, `healthmon --pessoa <usuário> desconectar-whoop`; depois `healthmon --pessoa <usuário> apagar-dados --confirmar` (digitar `APAGAR`). Não apaga os arquivos compartilhados da casa |
 | Desconectar o WHOOP de uma conta | `healthmon --pessoa <usuário> desconectar-whoop`: revoga o acesso no WHOOP e apaga os tokens do servidor. Se não confirmar a revogação, remova o app em WHOOP → Mais → Integrações |
 | Remover uma pessoa do servidor | `healthmon pessoa-remover <usuário>` (digitar `APAGAR <usuário>`). Desconecta o WHOOP e apaga a pasta da conta. **Não apaga** as cópias no bucket nem no iPhone da pessoa |
-| Trocar a senha de uma pessoa | `healthmon pessoa-senha <usuário>` (a própria pessoa digita a nova senha) |
+| Trocar a senha | A própria pessoa, em **Mais → Configurações → Senha**. Quem administra só define a inicial e pode redefinir com `healthmon pessoa-senha <usuário>` |
 | Desativar completamente | Sequência de passos em `IMPLANTACAO.md`, "Exportar, apagar e desativar tudo" |
 | Se usar Garmin | Revogar a chave em connect.garmin.com/app/settings/personalApiToken; o sistema para de coletar na hora |
 
@@ -66,8 +68,10 @@ só os arquivos da interface, não as respostas com dados.
 - O usuário que opera a VM (`ubuntu`) é administrador dela. Quem obtiver acesso a esse usuário, ou à sua conta
   Tailscale ou Oracle, lê o banco de **todas** as contas. Proteja as três contas com senha forte e segundo fator.
 - **Chave de recuperação da casa (padrão):** a mesma chave abre os backups de todas as contas que não geraram
-  chave própria. Quem guarda essa chave tem acesso aos backups de todos. Uma pessoa pode gerar chave só dela
-  (ver `RECUPERACAO_DESASTRES.md`).
+  chave própria. **Quem administra fica com essa chave e abre os backups de todos, inclusive os objetos no bucket.**
+  Um backup só é restaurado na conta de origem (o cabeçalho autenticado traz a pessoa). Uma pessoa pode gerar chave
+  só dela: `healthmon --pessoa <usuário> chaves-recuperacao` (ver `RECUPERACAO_DESASTRES.md`).
+- No modo família, o consentimento para IA em nuvem não é dado pelo terminal, e a IA externa segue desligada.
 - `apagar-dados` remove, da conta indicada, banco, tokens, relatórios, exames e backups locais. **Não** revoga o
   WHOOP (rode `desconectar-whoop` antes) e não alcança o bucket, as cópias no iPhone nem os dados que continuam
   no WHOOP.

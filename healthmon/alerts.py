@@ -18,7 +18,7 @@ TITLES = {
     "sono_deterioracao": "Sono abaixo do seu padrão há vários dias",
     "recuperacao_insuficiente": "Sinais repetidos de recuperação insuficiente",
     "estresse_elevado": "Estresse acima do seu padrão há vários dias",
-    "falha_sincronizacao": "Dados do Garmin não estão sincronizando",
+    "falha_sincronizacao": "Os dados da pulseira não estão sincronizando",
 }
 
 

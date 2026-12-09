@@ -16,13 +16,17 @@ notificação estão **pendentes de execução pelo usuário**.
 - Cada pessoa da casa tem a própria conta: usuário, senha, banco, pulseira e backups. Entre sempre com o **seu**
   usuário. Você não vê os dados de outra pessoa, e cada uma só vê a própria conta.
 - Depois de 5 senhas erradas seguidas, a conta fica bloqueada por 15 minutos. As outras contas não são afetadas.
-- Quem administra o servidor tem acesso técnico aos arquivos de todas as contas. Isso está descrito em
-  `SEGURANCA_LGPD.md` (seção 0).
+- Quem administra o servidor tem acesso técnico aos arquivos de todas as contas, e também é dono do app de
+  desenvolvedor do WHOOP e da rede Tailscale. Isso está descrito em `SEGURANCA_LGPD.md` (seção 0).
+- **Sua senha:** troque-a em **Mais → Configurações → Senha** (informe a atual e a nova, com 10 caracteres ou mais).
+  Quem administra só define a senha inicial. Trocar a senha encerra as sessões abertas em outros aparelhos.
 
 ## Conectar a pulseira (WHOOP)
 1. Em **Mais → Configurações**, role até **Fonte de dados e sistema** e toque em **Conectar WHOOP**.
 2. O site do WHOOP abre. Entre com a **sua** conta WHOOP e autorize a leitura de recuperação, sono, esforço e treinos.
-   Nome, e-mail e senha não são pedidos nem guardados pelo sistema.
+   Nome, e-mail e senha não são pedidos nem guardados pelo sistema. **Conclua no mesmo navegador e aparelho em que
+   tocou em Conectar WHOOP.** O pedido fica preso a esse navegador (uso único, válido por 10 minutos): não envie o
+   endereço do WHOOP a outra pessoa para ela autorizar.
 3. Volte ao painel. A tela confirma a conexão, e os dados começam a chegar na próxima sincronização.
 4. Se o WHOOP recusar o acesso mais tarde, a mesma seção mostra **Reconectar WHOOP**, e o painel gera o aviso
    **Reconecte o WHOOP**. Toque no botão e autorize de novo.
@@ -172,6 +176,9 @@ falhas viram alerta (ver `docs/OPERACAO.md`).
 **Baixar backup cifrado.** O botão baixa o arquivo `.hmbk` mais recente. Guarde uma cópia no app **Arquivos**
 (iCloud) **uma vez por semana**, como a própria tela sugere. O arquivo só abre com a **chave de recuperação**
 (`HMRK-…`), que fica com você e não é gravada no servidor. Sem ela, nem o servidor abre o backup.
+No modo família, por padrão, a chave de recuperação é a da casa, que fica com quem administra o servidor: essa pessoa
+abre os backups de todas as contas. Cada backup volta só para a conta de origem, e não inclui os arquivos originais
+de exames (só o banco).
 
 O envio para o armazenamento externo (Oracle Object Storage) e a restauração em VM nova **não foram testados
 contra um bucket real**. Veja `docs/RECUPERACAO_DESASTRES.md`.
@@ -226,6 +233,9 @@ Com o canal de push ativo, as mensagens são genéricas, por padrão: avisam que
 sem números de saúde. Cada aparelho precisa ser ativado em **Configurações**. O envio real para o iPhone
 **não foi testado neste documento**.
 
+No modo família, cada pessoa recebe os próprios avisos **só por push no iPhone dela**, com conteúdo mínimo.
+Telegram e e-mail não são usados, e os segredos de quem administra não são herdados por outras contas.
+
 ## O que o sistema NÃO faz
 - Não diagnostica doenças e não interpreta exames como diagnóstico.
 - Não prescreve treino, dieta, suplemento ou tratamento sem as regras e a confirmação descritas acima.
@@ -233,7 +243,8 @@ sem números de saúde. Cada aparelho precisa ser ativado em **Configurações**
   encaminham ao médico.
 - Não substitui médico, nutricionista ou professor de educação física.
 - Não trata as medições da pulseira como exames clínicos. São estimativas.
-- Não envia dados a IA externa. Essa modalidade fica desligada até você dar consentimento com
-  `healthmon ia-nuvem consentir` (ver `docs/OPERACAO.md`).
+- Não envia dados a IA externa. Essa modalidade fica desligada. Na instalação de uma conta, o consentimento é dado
+  pelo terminal com `healthmon ia-nuvem consentir`; no modo família, esse consentimento não pode ser dado pelo
+  terminal de quem administra, e a IA externa permanece desligada (ver `docs/OPERACAO.md`).
 
 Em caso de sintomas, procure atendimento. Em emergência, ligue 192 (SAMU).

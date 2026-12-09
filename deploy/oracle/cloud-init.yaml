@@ -1,7 +1,7 @@
 #cloud-config
 # Oracle Cloud Always Free — preparação da VM (Ubuntu 24.04, AMD E2.1.Micro ou Ampere A1).
 # Cole este arquivo em "Advanced options > Initialization script" ao criar a instância.
-# NÃO coloque segredos aqui: a chave da Garmin e as senhas são digitadas depois, no terminal,
+# NÃO coloque segredos aqui: as credenciais do app do WHOOP e as senhas são digitadas depois, no terminal,
 # pelo script deploy/oracle/configurar.sh. Nenhuma porta pública é aberta além do SSH
 # padrão da Oracle, que o script fecha depois que o Tailscale estiver funcionando.
 package_update: true

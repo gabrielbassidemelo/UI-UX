@@ -122,7 +122,7 @@ def test_untrusted_text_is_stored_as_data_not_markup(client):
     assert r.headers["content-type"].startswith("application/json")              # JSON; o front escapa ao renderizar
     assert "script-src 'self'" in r.headers["content-security-policy"]           # e a CSP bloqueia scripts inline
     js = (create_app.__globals__["STATIC"] / "app.js").read_text(encoding="utf-8")
-    assert "esc(m.description)" in js and "innerHTML = r.html" not in js.replace("+ r.html", "")
+    assert "esc(r.description)" in js and "innerHTML = r.html" not in js.replace("+ r.html", "")
 
 
 def test_push_subscription_validation_and_private_keys(cfg, db):

@@ -16,7 +16,8 @@ horários definidos. O iPhone **não** roda o sistema: ele acessa o painel e rec
   ter uma pasta própria por pessoa, em `data/pessoas/<usuário>/`, com banco, senha, tokens do WHOOP, relatórios e
   backups separados. **Nesse modo, todo comando que age sobre uma pessoa exige `--pessoa <usuário>`**, colocado
   **antes** do subcomando. Sem ele, o comando recusa e lista as contas existentes. Com `--pessoa todas`, o comando
-  roda para cada conta, em sequência.
+  roda para cada conta, em sequência. **Exceção:** `restaurar`, `exportar`, `apagar-dados`, `senha-dashboard`,
+  `ia-nuvem` e `desconectar-whoop` recusam `todas` e exigem uma pessoa.
 
   ```bash
   healthmon --pessoa ana historico --dias 365     # correto
@@ -43,7 +44,9 @@ horários definidos. O iPhone **não** roda o sistema: ele acessa o painel e rec
 ### Conexão de cada pessoa
 No painel: **Mais → Configurações → Fonte de dados e sistema → Conectar WHOOP**. O site do WHOOP pede a autorização
 e devolve a pessoa ao painel, que confirma a conexão. A conexão é de **uma conta WHOOP por pessoa**. O `state` do
-pedido vale 10 minutos e é de uso único.
+pedido vale 10 minutos e é de uso único. O pedido fica preso ao navegador que o iniciou (cookie `hm_whoop`, de uso
+único, 10 minutos): a volta do WHOOP só conclui a conexão nesse mesmo navegador. O endereço de consentimento não deve
+ser enviado a outra pessoa.
 
 ### O que o sistema faz com a conexão
 - **Tokens:** ficam em `whoop_tokens.json` (permissão 600) na pasta da pessoa (`data/pessoas/<usuário>/`, ou
@@ -72,7 +75,7 @@ pedido vale 10 minutos e é de uso único.
 | `healthmon conferir-app` | Mostra os valores de ontem para você comparar com o app WHOOP |
 | `healthmon desconectar-whoop` | Revoga o acesso no WHOOP e apaga os tokens do servidor. Se não confirmar a revogação, remova o app em WHOOP → Mais → Integrações |
 
-Em modo família, todos esses comandos levam `--pessoa <usuário>`.
+Em modo família, todos esses comandos levam `--pessoa <usuário>`. `desconectar-whoop` não aceita `--pessoa todas`.
 
 **Aprovação da validação.** `validar-whoop` só aprova quando encontra um dia de referência com ciclo encerrado e
 recuperação, a recuperação está ligada ao ciclo, as unidades são plausíveis e as fases do sono somam o tempo na
@@ -163,6 +166,10 @@ Telegram:
 E-mail: `canais = ["email"]`, com os dados SMTP em `config.toml` e `healthmon definir-segredo SMTP_PASSWORD`.
 
 O nível padrão é `nivel_conteudo = "minimo"`: a mensagem só avisa que há relatório ou alerta, sem dados de saúde.
+
+**Modo família:** cada conta envia os próprios avisos **só por push no iPhone da pessoa**, com conteúdo mínimo. O
+código força `canais = ["push"]` e `nivel_conteudo = "minimo"` em cada conta, e remove da conta os dados de
+Telegram e e-mail; os segredos de quem administra (Telegram, SMTP) não são herdados.
 `"completo"` inclui o resumo, e nesse caso os dados passam pelos servidores do canal escolhido.
 
 ## Agenda automática (fuso `America/Sao_Paulo`, valores padrão)
@@ -205,7 +212,7 @@ comandos que agem sobre uma pessoa levam `--pessoa <usuário>` antes do subcoman
 |---|---|
 | `healthmon pessoa-adicionar ID NOME` | Cria a conta (2 a 24 caracteres; a própria pessoa digita a senha, de 10 caracteres ou mais) |
 | `healthmon pessoas` | Lista as contas e se a pulseira de cada uma está conectada |
-| `healthmon pessoa-senha ID` | Redefine a senha de uma conta. As sessões abertas dessa pessoa são encerradas |
+| `healthmon pessoa-senha ID` | Redefine a senha de uma conta (quem administra só define a inicial ou redefine; a própria pessoa troca em **Mais → Configurações → Senha**). As sessões abertas dessa pessoa são encerradas |
 | `healthmon pessoa-remover ID` | Pede que você digite `APAGAR <ID>`. Desconecta o WHOOP e apaga a pasta da conta. Não alcança o bucket nem o iPhone da pessoa |
 
 **Dados e coleta**
@@ -229,7 +236,7 @@ comandos que agem sobre uma pessoa levam `--pessoa <usuário>` antes do subcoman
 | `healthmon relatorio {diario,noturno,semanal,mensal} [--data AAAA-MM-DD] [--notificar]` | Gera um relatório agora |
 | `healthmon dashboard [--host H] [--porta P]` | Sobe só o painel (vale para a casa toda) |
 | `healthmon executar` | Serviço completo: agendador e painel (uso em produção; vale para a casa toda) |
-| `healthmon senha-dashboard` | Define a senha do painel na instalação de uma conta. Em modo família, use `pessoa-senha` |
+| `healthmon senha-dashboard` | Define a senha do painel na instalação de uma conta. Não aceita `--pessoa todas`. Em modo família, use `pessoa-senha` |
 | `healthmon testar-notificacao` | Envia mensagem de teste pelos canais configurados |
 | `healthmon plano` | Mostra o plano do dia |
 
@@ -238,11 +245,11 @@ comandos que agem sobre uma pessoa levam `--pessoa <usuário>` antes do subcoman
 |---|---|
 | `healthmon backup [--destino DIR]` | Cria um backup criptografado (`.hmbk`) |
 | `healthmon verificar-backup [ARQUIVO] [--com-chave]` | Confere a integridade do backup (o mais recente, se omitido). Com `--com-chave`, pede a chave de recuperação e decifra para conferir o banco |
-| `healthmon chaves-recuperacao [--forcar]` | Gera o par de chaves do backup da casa. A chave (`HMRK-…`) aparece uma única vez. Com `--pessoa`, gera a chave própria da conta (use `--forcar`) |
+| `healthmon chaves-recuperacao [--forcar]` | Gera o par de chaves do backup da casa. A chave (`HMRK-…`) aparece uma única vez. Com `--pessoa`, gera a chave própria da conta, gravada na pasta da conta (`--forcar` só para substituir uma chave própria já existente) |
 | `healthmon backup-externo [--status] [--contar]` | Envia o último backup para a cópia externa, ou mostra o estado (`--status`), ou conta os backups externos (`--contar`) |
-| `healthmon restaurar [ARQUIVO]` | Restaura um `.hmbk` da conta indicada. Sem arquivo, lista os backups da cópia externa dessa conta e baixa o escolhido. O serviço precisa estar parado |
-| `healthmon exportar DESTINO` | Exporta os dados da conta em JSON (portabilidade). **O arquivo não é cifrado** |
-| `healthmon apagar-dados --confirmar` | Apaga banco, tokens, relatórios, exames e backups locais da conta (digite `APAGAR`). Não revoga o WHOOP: rode `desconectar-whoop` antes |
+| `healthmon restaurar [ARQUIVO]` | Restaura um `.hmbk` **na conta de origem** (recusa backup de outra conta). Sem arquivo, lista os backups da cópia externa dessa conta e baixa o escolhido. O serviço precisa estar parado. Não aceita `--pessoa todas` |
+| `healthmon exportar DESTINO` | Exporta os dados da conta em JSON (portabilidade). **O arquivo não é cifrado** e **não inclui os arquivos originais de exames** (pasta `exames/`). Não aceita `--pessoa todas` |
+| `healthmon apagar-dados --confirmar` | Apaga banco, tokens, relatórios, exames e backups locais da conta (digite `APAGAR`). Não revoga o WHOOP: rode `desconectar-whoop` antes. Não aceita `--pessoa todas` |
 
 **Configuração e segredos**
 | Comando | Para quê |
@@ -250,7 +257,7 @@ comandos que agem sobre uma pessoa levam `--pessoa <usuário>` antes do subcoman
 | `healthmon init` | Cria `$HEALTHMON_HOME` com `config.toml` e `secrets.env` |
 | `healthmon definir-segredo NOME` | Grava um segredo com digitação oculta. Nomes aceitos: `OCI_PAR_URL`, `WHOOP_CLIENT_ID`, `WHOOP_CLIENT_SECRET`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `SMTP_PASSWORD` |
 | `healthmon definir-config SECAO CHAVE VALOR` | Ajusta só `dashboard https`, `notificacoes url_dashboard` e `garmin chave_expira_em`. Outros valores: edite `config.toml` |
-| `healthmon ia-nuvem {previa,consentir,revogar,status}` | Consentimento para IA em nuvem. `previa` mostra o que sairia |
+| `healthmon ia-nuvem {previa,consentir,revogar,status}` | Consentimento para IA em nuvem. `previa` mostra o que sairia. No modo família, `consentir` é recusado pelo terminal (a IA externa segue desligada). Não aceita `--pessoa todas` |
 
 **Base de conhecimento, alimentos, exames e demonstração**
 | Comando | Para quê |

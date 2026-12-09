@@ -85,10 +85,9 @@ login (usuário + senha; scrypt; bloqueio por conta)
   senha por conta; WHOOP e backups por conta; agendador por conta; CLI que exige `--pessoa`.
 
 ## Testes
-`pytest -q`, com dados sintéticos. Na execução de 09/12/2026, com alterações ainda não commitadas (WHOOP e contas da
-família), a suíte coletou 368 testes: **367 passaram e 1 falhou** (`tests/test_whoop_demo.py`, arquivo novo e sem
-commit, que percorre as rotas do painel com dados do WHOOP sintéticos). A falha ficou em `/api/alimentos`.
-Isso não é validação com dados reais.
+`pytest -q`, com dados sintéticos. Na última execução completa, em 09/12/2026, a suíte passou com 375 testes. Em uma execução anterior, o teste
+`tests/test_whoop_demo.py` falhou em `/api/alimentos`; rodado isoladamente depois, passou. Isso não é validação com
+dados reais.
 
 ## Fluxo de decisão: triagem → trava de evidências → estágio → recomendação
 1. **Triagem (`safety.screen`).** Sem sexo, nascimento, altura ou alguma das 15 perguntas, as áreas
