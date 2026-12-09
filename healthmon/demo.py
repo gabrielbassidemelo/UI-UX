@@ -143,3 +143,69 @@ def populate_phase2(db: Database, cfg, days: int = 60, end: date | None = None) 
     pid = training.propose_plan(db, cfg, "plano de demonstração", end - timedelta(days=21))
     training.confirm_plan(db, pid)
     nutrition.confirm_targets(db, cfg, end)
+
+
+def populate_whoop(db: Database, days: int = 120, end: date | None = None, stress_last: int = 6) -> None:
+    """Dados SIMULADOS no formato da API oficial do WHOOP (ciclo, recuperação, sono, treino), para demonstração e testes."""
+    from .parse import KJ_PER_KCAL
+    end = end or date.today()
+    db.set_setting("data_source", "demo")
+    db.set_setting("fonte_dispositivo", "whoop")
+
+    def iso(d: date, hour: float) -> str:                    # hora local (UTC-3) → instante UTC
+        return (datetime(d.year, d.month, d.day, tzinfo=timezone.utc) + timedelta(hours=hour + 3)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    for i in range(days - 1, -1, -1):
+        d = end - timedelta(days=i)
+        day, prev = d.isoformat(), d - timedelta(days=1)
+        rng = random.Random(zlib.crc32(("w" + day).encode()))
+        bad = bool(stress_last and i < stress_last)
+        trains = d.weekday() in (0, 2, 4, 5)
+        bed = rng.gauss(23.2, 0.5)
+        asleep = max(4.0, rng.gauss(7.3 if not bad else 6.2, 0.45)) * 3600e3
+        deep, rem = asleep * rng.uniform(.17, .23), asleep * rng.uniform(.19, .25)
+        awake = rng.uniform(15, 45) * 60e3
+        need = 7.6 * 3600e3
+        hrv = rng.gauss(52 if not bad else 41, 4) + 2 * math.sin(d.toordinal() / 9)
+        rhr = rng.gauss(54 if not bad else 59, 1.4)
+        recov = max(5, min(99, 62 + (hrv - 52) * 2.2 - (rhr - 54) * 2.5 + (asleep / 3600e3 - 7.3) * 6 + rng.gauss(0, 5)))
+        cid = int(d.strftime("%Y%m%d"))
+        sid = f"00000000-0000-4000-8000-{cid:012d}"
+        steps = int(rng.gauss(9200 if trains else 6600, 1700))
+        kcal = 2300 + steps * 0.04 + (430 if trains else 0)
+        cycle = {"id": cid, "user_id": 1, "created_at": iso(d, 7), "updated_at": iso(d, 8), "start": iso(prev, bed),
+                 "timezone_offset": "-03:00", "score_state": "SCORED", "step_count": steps,
+                 "score": {"strain": round(rng.uniform(11.5, 16.5) if trains else rng.uniform(5.5, 9.5), 2),
+                           "kilojoule": round(kcal * KJ_PER_KCAL, 1), "average_heart_rate": round(rng.gauss(67, 3)),
+                           "max_heart_rate": round(rng.uniform(158, 176) if trains else rng.uniform(118, 135))}}
+        if i > 0:
+            cycle["end"] = iso(d, 23)
+        sleep = {"id": sid, "cycle_id": cid, "user_id": 1, "created_at": iso(d, 7), "updated_at": iso(d, 7), "start": iso(prev, bed),
+                 "end": iso(prev, bed + (asleep + awake) / 3600e3), "timezone_offset": "-03:00", "nap": False, "score_state": "SCORED",
+                 "score": {"stage_summary": {"total_in_bed_time_milli": round(asleep + awake), "total_awake_time_milli": round(awake),
+                                             "total_no_data_time_milli": 0, "total_light_sleep_time_milli": round(asleep - deep - rem),
+                                             "total_slow_wave_sleep_time_milli": round(deep), "total_rem_sleep_time_milli": round(rem),
+                                             "sleep_cycle_count": 4, "disturbance_count": rng.randint(4, 14)},
+                           "sleep_needed": {"baseline_milli": round(need), "need_from_sleep_debt_milli": round(rng.uniform(0, 30) * 60e3),
+                                            "need_from_recent_strain_milli": round(rng.uniform(0, 20) * 60e3), "need_from_recent_nap_milli": 0},
+                           "respiratory_rate": round(rng.gauss(14.6, 0.4), 1),
+                           "sleep_performance_percentage": round(min(100, 100 * asleep / need)),
+                           "sleep_consistency_percentage": round(rng.uniform(62, 90)),
+                           "sleep_efficiency_percentage": round(100 * asleep / (asleep + awake), 1)}}
+        rec = {"cycle_id": cid, "sleep_id": sid, "user_id": 1, "created_at": iso(d, 7), "updated_at": iso(d, 7), "score_state": "SCORED",
+               "score": {"user_calibrating": False, "recovery_score": round(recov), "resting_heart_rate": round(rhr),
+                         "hrv_rmssd_milli": round(hrv, 1), "spo2_percentage": round(rng.gauss(96, 0.7), 1),
+                         "skin_temp_celsius": round(rng.gauss(33.6, 0.3), 1)}}
+        works = []
+        if trains:
+            run = d.weekday() in (0, 4)
+            works.append({"id": f"11111111-0000-4000-8000-{cid:012d}", "user_id": 1, "created_at": iso(d, 8.2), "updated_at": iso(d, 8.2),
+                          "start": iso(d, 7.1), "end": iso(d, 7.1 + rng.uniform(0.7, 1.05)), "timezone_offset": "-03:00",
+                          "sport_name": "running" if run else "weightlifting", "score_state": "SCORED",
+                          "score": {"strain": round(rng.uniform(8, 13), 2), "average_heart_rate": round(rng.uniform(125, 148)),
+                                    "max_heart_rate": round(rng.uniform(160, 176)), "kilojoule": round(rng.uniform(1400, 2600), 1),
+                                    "percent_recorded": 100.0, **({"distance_meter": round(rng.uniform(5000, 9000), 1)} if run else {}),
+                                    "zone_durations": {f"zone_{z}_milli": round(rng.uniform(2, 14) * 60e3)
+                                                       for z in ("zero", "one", "two", "three", "four", "five")}}})
+        for ep, payload in (("whoop_cycle", cycle), ("whoop_recovery", rec), ("whoop_sleep", [sleep]), ("whoop_workout", works)):
+            db.save_raw(day, ep, "ok" if payload else "vazio", payload or None)
+        process_day(db, day)

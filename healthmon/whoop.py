@@ -233,13 +233,23 @@ class WhoopSource:
         return _save_tokens(self.cfg, r.json(), t)
 
     def _token(self, force: bool = False) -> str:
-        with _lock:                                           # uma renovação por vez: o par anterior é invalidado
-            t = load_tokens(self.cfg)
-            if not t:
-                raise AuthRequired("WHOOP não conectado. Abra o painel e toque em Conectar WHOOP.")
-            if force or time.time() >= float(t.get("expires_at") or 0):
-                t = self._refresh(t)
-            return t["access_token"]
+        # Uma renovação por vez, também ENTRE processos (o serviço e um comando de terminal rodam em contêineres
+        # diferentes): o WHOOP invalida o par anterior a cada renovação, então quem chega depois relê o arquivo.
+        import fcntl
+        with _lock, open(self.cfg.home / ".whoop_tokens.lock", "a") as lk:
+            fcntl.flock(lk, fcntl.LOCK_EX)
+            try:
+                t = load_tokens(self.cfg)
+                if not t:
+                    raise AuthRequired("WHOOP não conectado. Abra o painel e toque em Conectar WHOOP.")
+                stale = getattr(self, "_last_access", None)
+                changed_elsewhere = force and stale is not None and t["access_token"] != stale
+                if (force and not changed_elsewhere) or time.time() >= float(t.get("expires_at") or 0):
+                    t = self._refresh(t)
+                self._last_access = t["access_token"]
+                return t["access_token"]
+            finally:
+                fcntl.flock(lk, fcntl.LOCK_UN)
 
     def connect(self) -> Any:
         self._token()
