@@ -188,8 +188,17 @@ def main(argv: list[str] | None = None) -> int:
         import os
         who = args.pessoa or os.environ.get("HEALTHMON_PESSOA")
         if who == "todas":
-            rc = 0
-            base = [a for a in (argv if argv is not None else sys.argv[1:]) if a not in ("--pessoa", "todas")]
+            if args.cmd in ("restaurar", "exportar", "apagar-dados", "senha-dashboard", "ia-nuvem", "desconectar-whoop"):
+                print("Este comando precisa de UMA pessoa: use --pessoa ID.")
+                return 1
+            rc, base, skip = 0, [], False
+            for a in (argv if argv is not None else sys.argv[1:]):      # remove só a opção --pessoa e o valor dela
+                if skip:
+                    skip = False
+                elif a == "--pessoa":
+                    skip = True
+                elif not a.startswith("--pessoa="):
+                    base.append(a)
             for pid in fam.ids():
                 print(f"== {pid} ==")
                 rc = main(["--pessoa", pid] + base) or rc
@@ -199,8 +208,14 @@ def main(argv: list[str] | None = None) -> int:
             print("Modo família: informe a pessoa com --pessoa ID (ou --pessoa todas). Contas: " + (", ".join(fam.ids()) or "nenhuma"))
             return 1
         cfg = p.cfg
-    elif args.pessoa and args.cmd == "chaves-recuperacao" and fam.get(args.pessoa):
+    elif args.pessoa and args.cmd == "chaves-recuperacao":
+        if fam.get(args.pessoa) is None:
+            print("Pessoa não encontrada. Contas: " + (", ".join(fam.ids()) or "nenhuma"))
+            return 1
         cfg = fam.get(args.pessoa).cfg                        # chave de recuperação própria (opcional)
+    elif args.pessoa and not ppl.enabled(root):
+        print("--pessoa só vale no modo família (crie as contas com pessoa-adicionar).")
+        return 1
     db = Database(cfg.db_path) if not (ppl.enabled(root) and args.cmd in SHARED) else None
 
     if args.cmd == "login":
@@ -381,7 +396,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "chaves-recuperacao":
         from . import backup as bkp
-        if bkp.public_key_path(cfg).exists() and not args.forcar:
+        if (cfg.home / bkp.PUBKEY_FILE).exists() and not args.forcar:
             print("Já existe uma chave pública de backup. Use --forcar só se perdeu a chave de recuperação;\n"
                   "backups antigos continuarão exigindo a chave antiga.")
             return 1
@@ -479,6 +494,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{args.dias} dias SIMULADOS gravados em {cfg.db_path}.")
         return 0
 
+    if args.cmd == "ia-nuvem" and ppl.enabled(root) and args.acao == "consentir":
+        print("No modo família o consentimento para IA em nuvem não pode ser dado pelo terminal de quem administra:\n"
+              "ele é da pessoa titular dos dados. A IA externa permanece desligada.")
+        return 1
     if args.cmd == "ia-nuvem":
         from . import llm, reports
         from .sync import today_local

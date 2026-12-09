@@ -27,6 +27,7 @@ from .db import Database
 
 ID_RE = re.compile(r"^[a-z][a-z0-9_-]{1,23}$")
 RESERVED = {"admin", "root", "static", "api", "login", "whoop", "pessoas", "todas", "todos"}
+SHARED_SECRETS = {"WHOOP_CLIENT_ID", "WHOOP_CLIENT_SECRET", "OCI_PAR_URL", "GARMIN_PERSONAL_API_KEY"}
 MAX_PEOPLE = 10                      # limite do nível gratuito de apps do WHOOP (10 membros conectados)
 
 
@@ -99,9 +100,17 @@ def person_config(root: Config, pid: str) -> Config:
     own = home / "config.toml"
     if own.exists():
         data = _deep_merge(data, tomllib.loads(own.read_text(encoding="utf-8")))
+    # Avisos de uma pessoa só vão para o iPhone DELA (push do painel). Telegram e e-mail configurados na raiz
+    # pertencem a quem administra: herdá-los mandaria os avisos de todos para uma pessoa só.
+    notif = dict(data.get("notificacoes", {}))
+    notif["canais"] = [c for c in (notif.get("canais") or []) if c == "push"] or ["push"]
+    notif["nivel_conteudo"] = "minimo"
+    for k in ("email_para", "email_de", "smtp_host", "smtp_usuario"):
+        notif.pop(k, None)
+    data = {**data, "notificacoes": notif}
     data = _deep_merge(data, {"backup": {"offsite_prefixo": f"{pid}/", "diretorio": ""}})
-    own_secrets = load_secrets_file(home / "secrets.env") if (home / "secrets.env").exists() else {}
-    return Config(home=home, data=data, secrets={**root.secrets, **own_secrets}, shared_home=root.home)
+    shared = {k: v for k, v in root.secrets.items() if k in SHARED_SECRETS}
+    return Config(home=home, data=data, secrets=shared, shared_home=root.home, person_id=pid)
 
 
 class People:

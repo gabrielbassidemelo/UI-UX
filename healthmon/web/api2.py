@@ -10,7 +10,7 @@ import re
 from datetime import date, timedelta
 from typing import Any, Callable
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import Response
 
 from .. import analysis as an
@@ -492,6 +492,8 @@ def register(app: FastAPI, cfg: Config, db: Database, ref_day: Callable[[], date
     @app.get("/api/backup/status")
     def backup_status():
         st = offsite.status(cfg)
+        st["chave"] = ("propria" if (cfg.home / backup.PUBKEY_FILE).exists() else
+                       "da_casa" if getattr(cfg, "shared_home", None) else "nenhuma")
         err = st.get("ultimo_erro")
         if isinstance(err, dict):
             err = {"quando": err.get("quando"), "mensagem": scrub(err.get("mensagem")), "arquivo": err.get("arquivo")}
@@ -554,12 +556,18 @@ def register(app: FastAPI, cfg: Config, db: Database, ref_day: Callable[[], date
 
     # ------------------------------------------------------------------ WHOOP (OAuth)
     @app.post("/api/whoop/conectar")
-    def whoop_connect():
-        """Só quem está logado no painel inicia a conexão. Devolve o endereço de consentimento do WHOOP."""
+    def whoop_connect(response: Response):
+        """Só quem está logado no painel inicia a conexão. Devolve o endereço de consentimento do WHOOP e grava um
+        cookie de uso único que prende o pedido a ESTE navegador (SameSite=Lax: acompanha a volta do site do WHOOP)."""
+        import secrets as _s
+        nonce = _s.token_urlsafe(24)
         try:
-            return {"url": whoop.start_authorization(cfg, db)}
+            url = whoop.start_authorization(cfg, db, nonce=nonce)
         except Exception as e:  # noqa: BLE001 — AuthRequired traz texto próprio, sem segredos
             raise HTTPException(400, str(e)) from None
+        response.set_cookie("hm_whoop", nonce, max_age=600, httponly=True, samesite="lax",
+                            secure=bool(cfg.get("dashboard", "https", False)), path="/whoop/callback")
+        return {"url": url}
 
     @app.post("/api/whoop/desconectar")
     def whoop_disconnect():

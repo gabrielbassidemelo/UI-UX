@@ -600,7 +600,11 @@
         ${loc.existe ? `<p class="small muted">Formato ${esc(loc.formato)} · ${nf(loc.tamanho_bytes / 1024)} KB${loc.linhas_daily_metrics != null ? ` · ${loc.linhas_daily_metrics} dias de métricas` : ""}.</p>` : ""}
         ${loc.erro ? `<p class="notice">${esc(loc.erro)}</p>` : ""}
         ${loc.existe ? `<a class="secondary tap" id="bk-dl" href="/api/backup/baixar" download>Baixar backup cifrado</a>` : ""}
-        <p class="small muted">Guarde uma cópia no app Arquivos/iCloud uma vez por semana. Ela só abre com a sua chave de recuperação.</p></div>
+        <p class="small muted">Guarde uma cópia no app Arquivos/iCloud uma vez por semana. ${ext.chave === "da_casa" ? "Ela só abre com a chave de recuperação da casa, que fica com quem administra o servidor (essa pessoa consegue abrir os backups de todas as contas). Se preferir uma chave só sua, peça a quem administra para gerar uma para a sua conta." : "Ela só abre com a sua chave de recuperação."}</p></div>
+      <h2>Senha</h2><div class="card"><form class="f" id="pw-form"><label>Senha atual<input name="atual" type="password" autocomplete="current-password" required></label>
+        <label>Nova senha (mínimo de 10 caracteres)<input name="nova" type="password" autocomplete="new-password" minlength="10" required></label>
+        <button class="secondary" type="submit">Trocar senha</button></form>
+        <p class="small muted">Trocar a senha encerra as sessões abertas em outros aparelhos.</p></div>
       ${META.pessoa ? `<h2>Conta</h2><div class="card"><div class="row"><span>Você entrou como</span><span class="r"><strong>${esc(META.pessoa)}</strong></span></div>
         <p class="small muted">Cada pessoa da casa tem banco, senha, pulseira e backups separados. Quem administra o servidor tem acesso técnico aos arquivos de todos.</p></div>` : ""}
       <h2>Fonte de dados e sistema</h2><div class="card">
@@ -634,6 +638,7 @@
       Object.keys(d).forEach((k) => { if (d[k] === "") d[k] = null; });
       await post("/api/perfil", d); toast("Perfil salvo"); render(); });
     $("#btn-logout").onclick = async () => { await post("/api/logout"); location.href = "/login"; };
+    onSubmit("#pw-form", async (d, f) => { await post("/api/conta/senha", d); f.reset(); toast("Senha trocada"); });
     const won = $("#whoop-on"), woff = $("#whoop-off");
     if (won) won.onclick = async () => { try { const r = await post("/api/whoop/conectar"); location.href = r.url; } catch (e) { toast(e.message); } };
     if (woff) woff.onclick = async () => { try { await post("/api/whoop/desconectar"); toast("WHOOP desconectado"); render(); } catch (e) { toast(e.message); } };

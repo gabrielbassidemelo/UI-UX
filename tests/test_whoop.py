@@ -348,10 +348,17 @@ def test_web_connect_requires_login_and_callback_is_protected_by_state(wcfg, db,
     state = url.split("state=")[1]
     fake = FakeWhoop()
     monkeypatch.setattr(whoop.requests, "post", fake.post)
-    r = anon.get(f"/whoop/callback?code=codigo-ok&state={state}")        # chega sem cookie, como no navegador real
+    # Outro navegador (sem o cookie de vínculo) com o state certo: recusado. É o ataque "mande o link para a vítima".
+    r = anon.get(f"/whoop/callback?code=codigo-ok&state={state}")
+    assert r.status_code == 400 and "mesmo navegador" in r.text and not whoop.connected(wcfg)
+    url = c.post("/api/whoop/conectar", headers=H).json()["url"]
+    state = url.split("state=")[1]
+    c.cookies.delete("hm_session")                                       # a volta do WHOOP chega sem a sessão (SameSite=Strict)…
+    r = c.get(f"/whoop/callback?code=codigo-ok&state={state}")           # …mas com o cookie de vínculo (SameSite=Lax)
     assert r.status_code == 200 and "Conectado" in r.text and r.headers["cache-control"] == "no-store"
     assert fake.access not in r.text and whoop.connected(wcfg)
-    assert anon.get(f"/whoop/callback?code=codigo-ok&state={state}").status_code == 400   # uso único
+    assert c.get(f"/whoop/callback?code=codigo-ok&state={state}").status_code == 400      # uso único
+    assert c.post("/api/login", json={"senha": "senha-forte-123"}, headers=H).status_code == 200
     s = c.get("/api/sistema").json()
     assert s["dispositivo"] == "whoop" and s["whoop"]["conectado"] and fake.refresh not in json.dumps(s)
     assert "<script>" not in anon.get("/whoop/callback?error=%3Cscript%3Ex%3C/script%3E").text

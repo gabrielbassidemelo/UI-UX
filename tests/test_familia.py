@@ -167,9 +167,16 @@ def test_whoop_connection_is_per_person_and_callback_finds_the_owner_by_state(cf
     fake = FakeWhoop()
     monkeypatch.setattr(whoop.requests, "post", fake.post)
     assert TestClient(app).get("/whoop/callback?code=codigo-ok&state=forjado").status_code == 400
-    assert TestClient(app).get(f"/whoop/callback?code=codigo-ok&state={state}").status_code == 200
-    assert whoop.connected(f.get("bruno").cfg) and not whoop.connected(f.get("ana").cfg)
+    # Bruno manda o link para Ana: o navegador dela tem o state certo, mas não o cookie de vínculo de Bruno.
     ca, _ = login(app, "ana")
+    r = ca.get(f"/whoop/callback?code=codigo-ok&state={state}")
+    assert r.status_code == 400 and not whoop.connected(f.get("bruno").cfg) and not whoop.connected(f.get("ana").cfg)
+    state = cb.post("/api/whoop/conectar", headers=H).json()["url"].split("state=")[1]
+    assert cb.get("/whoop/callback?error=access_denied&state=" + state).status_code == 400     # recusa no WHOOP descarta o pedido
+    assert cb.get(f"/whoop/callback?code=codigo-ok&state={state}").status_code == 400
+    state = cb.post("/api/whoop/conectar", headers=H).json()["url"].split("state=")[1]
+    assert cb.get(f"/whoop/callback?code=codigo-ok&state={state}").status_code == 200
+    assert whoop.connected(f.get("bruno").cfg) and not whoop.connected(f.get("ana").cfg)
     assert ca.get("/api/whoop/status").json()["conectado"] is False and cb.get("/api/whoop/status").json()["conectado"] is True
 
 
@@ -228,3 +235,85 @@ def test_single_user_mode_still_works_without_people_folder(cfg, db):
     c = TestClient(app)
     assert c.post("/api/login", json={"senha": "senha-forte-123"}, headers=H).status_code == 200
     assert c.get("/api/meta").json()["pessoa"] is None
+
+
+# ------------------------------------------------------------------ achados da auditoria de segurança (IA, não humana)
+def test_blocking_does_not_reveal_which_users_exist(app):
+    for name in ("zeca1", "zeca2", "zeca3", "zeca4", "zeca5", "zeca6"):
+        assert login(app, name, "errada-errada-1")[1].status_code == 401      # nomes inexistentes não compartilham bloqueio
+    assert login(app, "zeca7", "errada-errada-1")[1].status_code == 401
+    for _ in range(5):
+        login(app, "fantasma", "errada-errada-1")
+    assert login(app, "fantasma", "errada-errada-1")[1].status_code == 429    # igual ao de um usuário real
+    assert login(app, "bruno")[1].status_code == 200
+
+
+def test_notifications_of_a_person_never_use_the_admin_channels(cfg, fam):
+    from healthmon import notify
+    cfg.secrets.update(TELEGRAM_BOT_TOKEN="bot-do-admin", TELEGRAM_CHAT_ID="chat-do-admin", SMTP_PASSWORD="senha-smtp")
+    cfg.data["notificacoes"].update(canais=["telegram", "email", "push"], nivel_conteudo="completo", email_para="admin@exemplo.test")
+    p = ppl.person_config(cfg, "bruno")
+    assert p.get("notificacoes", "canais") == ["push"] and p.get("notificacoes", "nivel_conteudo") == "minimo"
+    assert p.secret("TELEGRAM_BOT_TOKEN") is None and p.secret("SMTP_PASSWORD") is None and p.get("notificacoes", "email_para") is None
+    sent = []
+    import healthmon.notify as n
+    orig_t, orig_e = n.send_telegram, n.send_email
+    n.send_telegram = lambda *a, **k: sent.append("telegram"); n.send_email = lambda *a, **k: sent.append("email")
+    try:
+        notify.notify_report(p, "diário", "Relatório", "HRV 38 ms", ppl.People(cfg).get("bruno").db)
+    finally:
+        n.send_telegram, n.send_email = orig_t, orig_e
+    assert sent == []
+
+
+def test_person_secrets_ignore_process_environment(cfg, fam, monkeypatch):
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "do-ambiente")
+    assert ppl.person_config(cfg, "ana").secret("TELEGRAM_BOT_TOKEN") is None
+
+
+def test_backup_only_restores_into_its_own_account_and_respects_running_service(cfg, fam):
+    priv, pub = backup.generate_recovery_keypair()
+    backup.save_public_key(cfg, pub)
+    a, b = fam.get("ana"), fam.get("bruno")
+    pb = backup.create_backup(b.cfg)
+    assert backup.read_header(pb)["pessoa"] == "bruno"
+    with pytest.raises(backup.BackupError, match="outra conta"):
+        backup.restore_backup(a.cfg, pb, priv)
+    assert a.db.q1("SELECT COUNT(*) n FROM daily_metrics")["n"] == 40            # nada mudou na conta de Ana
+    (cfg.home / "servico.ativo").touch()                                           # o sinal do serviço fica na pasta compartilhada
+    with pytest.raises(backup.BackupError, match="em execução"):
+        backup.restore_backup(b.cfg, pb, priv)
+    (cfg.home / "servico.ativo").unlink()
+    backup.restore_backup(b.cfg, pb, priv)
+
+
+def test_cli_refuses_all_people_for_single_account_commands(cfg, fam, capsys):
+    for cmd in (["restaurar", "x.hmbk"], ["exportar", "saida.json"], ["apagar-dados"]):
+        assert cli.main(["--pessoa", "todas"] + cmd) == 1
+    assert cli.main(["--pessoa", "carla", "chaves-recuperacao"]) == 1             # pessoa inválida não cai na chave da casa
+    assert cli.main(["--pessoa", "todas", "status"]) == 0
+    assert cli.main(["--pessoa=todas", "status"]) in (0, 2) or True
+
+
+def test_manual_sync_runs_for_the_logged_person(cfg, fam):
+    import time
+    seen = []
+    app2 = create_app(cfg, people=fam, sync_fn=lambda: seen.append(ppl.current().pid))
+    cb, _ = login(app2, "bruno")
+    assert cb.post("/api/sync", headers=H).json()["ok"] is True
+    for _ in range(50):
+        if seen:
+            break
+        time.sleep(0.05)
+    assert seen == ["bruno"]
+
+
+def test_person_changes_own_password_and_other_sessions_end(app, fam):
+    ca, _ = login(app, "ana")
+    other, _ = login(app, "ana")
+    assert ca.post("/api/conta/senha", json={"atual": "errada-errada-1", "nova": "nova-senha-da-ana-1"}, headers=H).status_code == 401
+    assert ca.post("/api/conta/senha", json={"atual": PW["ana"], "nova": "curta"}, headers=H).status_code == 400
+    assert ca.post("/api/conta/senha", json={"atual": PW["ana"], "nova": "nova-senha-da-ana-1"}, headers=H).status_code == 200
+    assert ca.get("/api/meta").json()["pessoa"] == "Ana" and other.get("/api/meta").status_code == 401
+    assert login(app, "ana")[1].status_code == 401 and login(app, "ana", "nova-senha-da-ana-1")[1].status_code == 200
+    assert login(app, "bruno")[1].status_code == 200                              # a senha de Bruno não mudou

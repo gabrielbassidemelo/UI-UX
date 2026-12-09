@@ -66,6 +66,24 @@ class BudgetExceeded(RuntimeError):
     pass
 
 
+class _flock:
+    """Trava entre processos para tudo o que grava ou apaga os tokens (serviço e terminal rodam separados)."""
+
+    def __init__(self, cfg: Config):
+        self.path = cfg.home / ".whoop_tokens.lock"
+
+    def __enter__(self):
+        import fcntl
+        self.f = open(self.path, "a")
+        fcntl.flock(self.f, fcntl.LOCK_EX)
+        return self
+
+    def __exit__(self, *a):
+        import fcntl
+        fcntl.flock(self.f, fcntl.LOCK_UN)
+        self.f.close()
+
+
 # ----------------------------------------------------------------------------- credenciais e tokens
 def client_credentials(cfg: Config) -> tuple[str, str]:
     cid, sec = cfg.secret("WHOOP_CLIENT_ID"), cfg.secret("WHOOP_CLIENT_SECRET")
@@ -102,9 +120,9 @@ def _save_tokens(cfg: Config, resp: dict[str, Any], previous: dict[str, Any] | N
         raise AuthRequired("Resposta de token do WHOOP sem access_token.")
     t = {"access_token": resp["access_token"],
          "refresh_token": resp.get("refresh_token") or (previous or {}).get("refresh_token"),
-         "expires_at": time.time() + float(resp.get("expires_in") or 3600) - 60,
+         "expires_at": time.time() + max(0.0, min(86400.0, float(resp["expires_in"]) if resp.get("expires_in") is not None else 3600.0) - 60),
          "scope": resp.get("scope"), "obtido_em": datetime.now(timezone.utc).isoformat(timespec="seconds")}
-    tmp = token_path(cfg).with_name(".whoop_tokens.tmp")
+    tmp = token_path(cfg).with_name(f".whoop_tokens.{os.getpid()}.{secrets.token_hex(4)}.tmp")
     write_private_file(tmp, json.dumps(t))
     os.replace(tmp, token_path(cfg))
     return t
@@ -132,21 +150,37 @@ def status(cfg: Config, db: Database | None = None) -> dict[str, Any]:
 
 
 # ----------------------------------------------------------------------------- fluxo OAuth
-def start_authorization(cfg: Config, db: Database) -> str:
-    """Gera o endereço de consentimento. O `state` é aleatório, de uso único e vale 10 minutos."""
+def _h(v: str) -> str:
+    import hashlib
+    return hashlib.sha256(v.encode()).hexdigest()
+
+
+def start_authorization(cfg: Config, db: Database, nonce: str | None = None) -> str:
+    """Gera o endereço de consentimento. O `state` é aleatório, de uso único e vale 10 minutos.
+    `nonce` prende o pedido ao NAVEGADOR que o fez (o painel grava o mesmo valor num cookie): sem ele, quem
+    recebesse o link de outra pessoa ligaria a própria pulseira à conta de quem gerou o link."""
     cid, _ = client_credentials(cfg)
     state = secrets.token_urlsafe(24)
-    db.set_json("whoop_oauth_state", {"state": state, "expira": time.time() + 600})
+    db.set_json("whoop_oauth_state", {"state": state, "expira": time.time() + 600, "nonce": _h(nonce) if nonce else None})
     return AUTH_URL + "?" + urlencode({"response_type": "code", "client_id": cid, "redirect_uri": redirect_uri(cfg),
                                        "scope": SCOPES, "state": state})
 
 
-def finish_authorization(cfg: Config, db: Database, code: str, state: str, session: Any = None) -> dict[str, Any]:
+def cancel_authorization(db: Database) -> None:
+    db.set_json("whoop_oauth_state", {})
+
+
+def finish_authorization(cfg: Config, db: Database, code: str, state: str, session: Any = None,
+                         nonce: str | None = None, require_nonce: bool = False) -> dict[str, Any]:
     saved = db.get_json("whoop_oauth_state", {}) or {}
     db.set_json("whoop_oauth_state", {})                      # uso único, mesmo em caso de falha
     if not state or not saved.get("state") or not secrets.compare_digest(str(state), str(saved["state"])) \
             or time.time() > float(saved.get("expira") or 0):
         raise AuthRequired("Pedido de conexão inválido ou expirado. Comece de novo pelo painel.")
+    if (require_nonce or saved.get("nonce")) and not (nonce and saved.get("nonce")
+                                                      and secrets.compare_digest(_h(nonce), str(saved["nonce"]))):
+        raise AuthRequired("A autorização precisa terminar no mesmo navegador em que você tocou em Conectar WHOOP. "
+                           "Comece de novo pelo painel, neste aparelho.")
     if not code or len(code) > 2000:
         raise AuthRequired("Código de autorização ausente.")
     cid, sec = client_credentials(cfg)
@@ -155,7 +189,7 @@ def finish_authorization(cfg: Config, db: Database, code: str, state: str, sessi
         "redirect_uri": redirect_uri(cfg)})
     if r.status_code != 200:
         raise AuthRequired(f"O WHOOP recusou a troca do código (HTTP {r.status_code}).")
-    with _lock:
+    with _lock, _flock(cfg):
         t = _save_tokens(cfg, r.json())
     if not t.get("refresh_token"):
         raise AuthRequired("O WHOOP não devolveu token de renovação (escopo offline). Refaça a conexão.")
@@ -174,7 +208,8 @@ def disconnect(cfg: Config, session: Any = None) -> dict[str, Any]:
             revoked = r.status_code in (200, 204)
         except requests.RequestException:
             revoked = False
-    token_path(cfg).unlink(missing_ok=True)
+    with _lock, _flock(cfg):
+        token_path(cfg).unlink(missing_ok=True)
     return {"tokens_apagados": True, "revogado_no_whoop": revoked}
 
 
@@ -302,7 +337,7 @@ class WhoopSource:
                     pass
                 if self.db is not None:
                     self.db.set_setting("whoop_bloqueado_ate", (datetime.now(timezone.utc)
-                                        + timedelta(seconds=max(60.0, wait or 60.0))).isoformat())
+                                        + timedelta(seconds=min(3600.0, max(60.0, wait or 60.0)))).isoformat())
                 raise RateLimited(wait)
             if r.status_code >= 500 and attempt < 3:
                 time.sleep(float(self.cfg.get("whoop", "espera_base_s", 2)) * 2 ** attempt)

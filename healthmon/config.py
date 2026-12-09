@@ -87,12 +87,15 @@ class Config:
     data: dict[str, Any]
     secrets: dict[str, str] = field(default_factory=dict, repr=False)   # nunca em repr/log
     shared_home: Path | None = None     # modo família: pasta com o que é compartilhado (esta config é de UMA pessoa)
+    person_id: str | None = None
 
     # --- atalhos -----------------------------------------------------
     def get(self, section: str, key: str, default: Any = None) -> Any:
         return self.data.get(section, {}).get(key, default)
 
     def secret(self, key: str) -> str | None:
+        if self.shared_home is not None:                     # conta de uma pessoa: só os segredos que lhe foram passados
+            return self.secrets.get(key) or None
         return os.environ.get(key) or self.secrets.get(key) or None
 
     @property

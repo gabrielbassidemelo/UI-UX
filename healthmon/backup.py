@@ -102,7 +102,7 @@ def expected_fingerprint(cfg: Config) -> str | None:
 def service_active(cfg: Config, max_age: float = 150.0) -> bool:
     """O serviço em execução renova $HOME/servico.ativo a cada minuto e o apaga ao encerrar."""
     import time
-    f = cfg.home / "servico.ativo"
+    f = (getattr(cfg, "shared_home", None) or cfg.home) / "servico.ativo"
     return f.exists() and time.time() - f.stat().st_mtime < max_age
 
 
@@ -222,6 +222,8 @@ def create_backup(cfg: Config, dest_dir: Path | None = None) -> Path:
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td) / "snap.db"
         meta = _snapshot(cfg, tmp)
+        if getattr(cfg, "person_id", None):
+            meta["pessoa"] = cfg.person_id                   # autenticado no cabeçalho: um backup só volta para a conta de origem
         data = tmp.read_bytes()
     if recip is not None:
         blob = _encrypt_v2(data, recip, meta)
@@ -298,6 +300,11 @@ def restore_backup(cfg: Config, path: Path, recovery_key: str | None = None, tar
         raise RuntimeError(f"Backup falhou na verificação de integridade: {ok}")
     in_place = target is None
     target = Path(target) if target else cfg.db_path
+    head = read_header(path)
+    owner, me = (head or {}).get("pessoa"), getattr(cfg, "person_id", None)
+    if in_place and (owner or me) and owner != me:
+        raise BackupError(f"Este backup pertence a outra conta ({owner or 'instalação de um usuário só'}); "
+                          f"não pode ser restaurado em '{me or 'instalação de um usuário só'}'.")
     if in_place and service_active(cfg):
         raise BackupError("O serviço está em execução. Pare-o antes de restaurar (docker compose stop healthmon) "
                           "e aguarde alguns segundos.")

@@ -95,7 +95,7 @@ def create_app(cfg: Config, db: Database | None = None, sync_fn: Callable[[], An
     throttle = auth.LoginThrottle()
     https = bool(cfg.get("dashboard", "https", False))
     session_days = int(cfg.get("dashboard", "sessao_dias", 30))
-    sync_lock = threading.Lock()
+    sync_locks: dict[str, threading.Lock] = {}
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
@@ -109,7 +109,6 @@ def create_app(cfg: Config, db: Database | None = None, sync_fn: Callable[[], An
             if path.startswith("/api/"):
                 return JSONResponse({"erro": "não autenticado"}, status_code=401)
             return RedirectResponse("/login", status_code=303)
-        bound = ppl.bind(person if authed else None) if people is not None else None
         if request.method not in ("GET", "HEAD") and request.headers.get("x-hm") != "1":
             return JSONResponse({"erro": "requisição recusada"}, status_code=403)
         try:
@@ -117,6 +116,7 @@ def create_app(cfg: Config, db: Database | None = None, sync_fn: Callable[[], An
                 return JSONResponse({"erro": "corpo da requisição grande demais"}, status_code=413)
         except ValueError:
             return JSONResponse({"erro": "content-length inválido"}, status_code=400)
+        bound = ppl.bind(person if authed else None) if people is not None else None
         try:
             resp = await call_next(request)
         finally:
@@ -143,7 +143,7 @@ def create_app(cfg: Config, db: Database | None = None, sync_fn: Callable[[], An
         return FileResponse(STATIC / "index.html")
 
     @app.get("/whoop/callback")
-    def whoop_callback(code: str = "", state: str = "", error: str = ""):
+    def whoop_callback(request: Request, code: str = "", state: str = "", error: str = ""):
         from html import escape
         from fastapi.responses import HTMLResponse
         from .. import whoop
@@ -159,9 +159,13 @@ def create_app(cfg: Config, db: Database | None = None, sync_fn: Callable[[], An
                     break
         if wcfg is None:
             msg = "Pedido de conexão inválido ou expirado. Comece de novo pelo painel."
-        elif not error:
+        elif error:
+            if people is not None or state:                  # recusa no site do WHOOP: o pedido pendente é descartado
+                whoop.cancel_authorization(wdb)
+        else:
             try:
-                whoop.finish_authorization(wcfg, wdb, code[:2000], state[:200])
+                whoop.finish_authorization(wcfg, wdb, code[:2000], state[:200],
+                                           nonce=request.cookies.get("hm_whoop"), require_nonce=True)
                 ok, msg = True, "WHOOP conectado. Os dados começam a chegar na próxima sincronização."
             except AuthRequired as e:
                 msg = str(e)
@@ -171,7 +175,9 @@ def create_app(cfg: Config, db: Database | None = None, sync_fn: Callable[[], An
                 "<meta name=robots content=noindex><title>WHOOP</title><link rel=stylesheet href=/static/style.css>"
                 f"<main class=login><h1>{'Conectado' if ok else 'Não conectado'}</h1><p>{escape(msg)}</p>"
                 "<p><a href='/'>Voltar ao painel</a></p></main></html>")
-        return HTMLResponse(page, status_code=200 if ok else 400, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+        resp = HTMLResponse(page, status_code=200 if ok else 400, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+        resp.delete_cookie("hm_whoop", path="/whoop/callback")
+        return resp
 
     @app.get("/login")
     def login_page():
@@ -202,7 +208,7 @@ def create_app(cfg: Config, db: Database | None = None, sync_fn: Callable[[], An
             stored = auth.stored_hash(person.cfg) if person else None
             # Usuário inexistente ou sem senha: mesma demora e mesma mensagem de uma senha errada (não revela quem existe).
             ok = throttle.attempt(lambda: auth.verify_password(pw, stored or DUMMY_HASH) and bool(stored),
-                                  key="u:" + (user if person else "?"), global_cap=30)
+                                  key="u:" + __import__("hashlib").sha256(user.encode()).hexdigest()[:24], global_cap=30)
             if ok is None:
                 raise HTTPException(429, "Muitas tentativas. Aguarde 15 minutos.")
             if not ok:
@@ -219,6 +225,30 @@ def create_app(cfg: Config, db: Database | None = None, sync_fn: Callable[[], An
                 raise HTTPException(401, "Senha incorreta.")
             token = auth.create_session(db, session_days, request.headers.get("user-agent", ""))
         response.set_cookie(COOKIE, token, max_age=session_days * 86400, httponly=True,
+                            samesite="strict", secure=https, path="/")
+        return {"ok": True}
+
+    @app.post("/api/conta/senha")
+    def change_password(request: Request, response: Response, payload: Any = Body(default=None)):
+        """A própria pessoa troca a senha (quem administra só define a inicial). Encerra as outras sessões."""
+        cur = str(payload.get("atual", "")) if isinstance(payload, dict) else ""
+        new = str(payload.get("nova", "")) if isinstance(payload, dict) else ""
+        if len(cur) > 256 or len(new) > 256:
+            raise HTTPException(400, "Senha inválida.")
+        who = ppl.current()
+        stored = auth.stored_hash(cfg)
+        ok = throttle.attempt(lambda: auth.verify_password(cur, stored or DUMMY_HASH) and bool(stored),
+                              key="pw:" + (who.pid if who else ""))
+        if ok is None:
+            raise HTTPException(429, "Muitas tentativas. Aguarde 15 minutos.")
+        if not ok:
+            raise HTTPException(401, "Senha atual incorreta.")
+        try:
+            auth.set_password(cfg, new)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+        token = auth.create_session(db, session_days, request.headers.get("user-agent", ""))
+        response.set_cookie(COOKIE, (who.pid + "." if who else "") + token, max_age=session_days * 86400, httponly=True,
                             samesite="strict", secure=https, path="/")
         return {"ok": True}
 
@@ -358,14 +388,19 @@ def create_app(cfg: Config, db: Database | None = None, sync_fn: Callable[[], An
     def trigger_sync():
         if sync_fn is None:
             raise HTTPException(503, "Sincronização indisponível neste modo.")
-        if not sync_lock.acquire(blocking=False):
+        who = ppl.current()                                  # resolvido AQUI: a thread nova não herda a pessoa da requisição
+        lock = sync_locks.setdefault(who.pid if who else "", threading.Lock())
+        if not lock.acquire(blocking=False):
             return {"ok": False, "mensagem": "Sincronização já em andamento."}
 
         def run():
+            tok = ppl.bind(who) if who is not None else None
             try:
                 sync_fn()
             finally:
-                sync_lock.release()
+                if tok is not None:
+                    ppl.unbind(tok)
+                lock.release()
         threading.Thread(target=run, daemon=True).start()
         return {"ok": True, "mensagem": "Sincronização iniciada."}
 
