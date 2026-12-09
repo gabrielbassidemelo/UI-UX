@@ -148,7 +148,9 @@ def init_home(home: Path | None = None) -> Path:
         write_private_file(
             sec,
             "# Segredos do healthmon — permissão 600, nunca versionar.\n"
-            "# Chave pessoal da Garmin (connect.garmin.com/app/settings/personalApiToken):\n"
+            "# App criado em developer-dashboard.whoop.com (Client ID e Client Secret):\n"
+            "WHOOP_CLIENT_ID=\nWHOOP_CLIENT_SECRET=\n"
+            "# Só se usar Garmin: chave pessoal (connect.garmin.com/app/settings/personalApiToken):\n"
             "GARMIN_PERSONAL_API_KEY=\n"
             "# Frase-senha do formato antigo de backup (só usada se não houver chave pública de recuperação):\n"
             "HEALTHMON_BACKUP_PASSPHRASE=\n"

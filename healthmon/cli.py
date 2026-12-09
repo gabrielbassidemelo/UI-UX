@@ -31,7 +31,7 @@ def _setup_logging(cfg, verbose: bool) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="healthmon", description="Monitoramento pessoal de saúde (Garmin) — local e privado.")
+    ap = argparse.ArgumentParser(prog="healthmon", description="Monitoramento pessoal de saúde (WHOOP ou Garmin) — privado.")
     ap.add_argument("-v", "--verbose", action="store_true")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("init", help="cria $HEALTHMON_HOME com config.toml e secrets.env")
@@ -75,6 +75,10 @@ def main(argv: list[str] | None = None) -> int:
     ia = sub.add_parser("ia-nuvem", help="consentimento para IA em nuvem")
     ia.add_argument("acao", choices=["previa", "consentir", "revogar", "status"])
     sub.add_parser("testar-notificacao", help="envia mensagem de teste pelos canais configurados")
+    sub.add_parser("whoop", help="estado da conexão com o WHOOP e o endereço de retorno a cadastrar no app do WHOOP")
+    sub.add_parser("validar-whoop", help="valida a API do WHOOP: token, renovação, estrutura, unidades, fuso, histórico (sem valores)")
+    sub.add_parser("desconectar-whoop", help="revoga o acesso no WHOOP e apaga os tokens do servidor")
+    sub.add_parser("conferir-app", help="mostra os valores de ontem para você comparar com o app da pulseira")
     sub.add_parser("validar-garmin", help="valida a API oficial: autenticação, renovação, estrutura, unidades, fuso, histórico (sem valores)")
     sub.add_parser("conferir-garmin", help="mostra os valores de ontem para você comparar com o app Garmin Connect")
     kbp = sub.add_parser("kb", help="base científica: verificar referências no Crossref ou buscar")
@@ -335,7 +339,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "definir-segredo":
         from .config import set_secret
-        if args.nome not in ("OCI_PAR_URL", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "SMTP_PASSWORD"):
+        if args.nome not in ("OCI_PAR_URL", "WHOOP_CLIENT_ID", "WHOOP_CLIENT_SECRET", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "SMTP_PASSWORD"):
             print("Segredo não reconhecido.")
             return 1
         v = getpass.getpass(f"Valor de {args.nome} (não aparece na tela): ").strip()
@@ -418,6 +422,42 @@ def main(argv: list[str] | None = None) -> int:
         print("Enviado por:", send(cfg, "healthmon: teste", "Notificação de teste (sem dados de saúde).", db) or "nenhum canal")
         return 0
 
+    if args.cmd == "whoop":
+        from . import whoop
+        st = whoop.status(cfg, db)
+        print(f"App do WHOOP configurado no servidor: {'sim' if st['credenciais_do_app'] else 'NÃO (definir-segredo WHOOP_CLIENT_ID e WHOOP_CLIENT_SECRET)'}")
+        print(f"Endereço de retorno (Redirect URI) a cadastrar no app do WHOOP: {st['url_de_retorno'] or st.get('pendencia')}")
+        print(f"Conectado: {'sim, desde ' + str(st['conectado_em']) if st['conectado'] else 'NÃO — abra o painel → Mais → Configurações → Conectar WHOOP'}")
+        print(f"Validado com dados reais: {st.get('validado_em') or 'ainda não (healthmon validar-whoop)'}")
+        return 0 if st["conectado"] else 1
+
+    if args.cmd == "validar-whoop":
+        from . import whoop_validation
+        print("Validando a API do WHOOP. O relatório abaixo NÃO contém valores de saúde nem tokens:\n")
+        rep = whoop_validation.run(cfg, db)
+        print(json.dumps({k: v for k, v in rep.items() if k != "endpoints"}, ensure_ascii=False, indent=1))
+        for ep, i in rep.get("endpoints", {}).items():
+            print(f"  {ep}: {i['status']}, {i['dias_com_dados']} dia(s) com dados, campos ausentes: {i.get('campos_ausentes') or 'nenhum'}")
+        print(f"\n{'APROVADO' if rep['aprovado'] else 'NÃO APROVADO'}. Relatório salvo em {cfg.home / 'validacao_whoop.json'}.")
+        print("Próximo passo: compare os valores com o app WHOOP (painel → Mais → Conferência com o app).")
+        return 0 if rep["aprovado"] else 1
+
+    if args.cmd == "desconectar-whoop":
+        from . import whoop
+        r = whoop.disconnect(cfg)
+        print("Tokens apagados do servidor." + (" Acesso revogado no WHOOP." if r["revogado_no_whoop"]
+              else " Não foi possível confirmar a revogação: remova o app em WHOOP → Mais → Integrações."))
+        return 0
+
+    if args.cmd == "conferir-app":
+        from . import sources
+        c = sources.comparison(db, cfg, today_local(cfg) - timedelta(days=1))
+        print(f"Valores lidos para {c['dia']} — compare com o {c['app']} na mesma data.\n{c['onde_ver_no_app']}\n")
+        for i in c["itens"]:
+            print(f"  {i['rotulo']:32s} {i['valor'] or 'ausente'}")
+        print("\n" + c["nota"])
+        return 0
+
     if args.cmd == "validar-garmin":
         from . import garmin_validation
         print("Validando a Garmin Connect Personal API. O relatório abaixo NÃO contém valores de saúde:\n"
@@ -492,7 +532,8 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         for name in ("healthmon.db", "dashboard_auth.json", "vapid.json", "kb_verificacao.json", "kb_extra.json",
                      "consentimento_ia_nuvem.json", "healthmon.log", "secrets.env", "config.toml",
-                     "recovery_public.key", "recovery_fingerprint", "offsite_state.json", "validacao_garmin.json", "servico.ativo"):
+                     "recovery_public.key", "recovery_fingerprint", "offsite_state.json", "validacao_garmin.json", "servico.ativo",
+                     "whoop_tokens.json", "validacao_whoop.json"):
             (cfg.home / name).unlink(missing_ok=True)
         for f in list(cfg.home.glob("healthmon*.db*")) + [cfg.db_path, Path(str(cfg.db_path) + "-wal"), Path(str(cfg.db_path) + "-shm")]:
             f.unlink(missing_ok=True)
@@ -501,7 +542,8 @@ def main(argv: list[str] | None = None) -> int:
         left = [f.name for f in cfg.home.iterdir()] if cfg.home.exists() else []
         print("Restou na pasta de dados:", ", ".join(left) or "nada")
         print("Apague também, se existirem: arquivos de exportação, cópias de backup fora do servidor e /tmp/validacao-garmin.txt.")
-        print("Dados apagados. Para encerrar o acesso à Garmin, revogue a chave pessoal no site da Garmin.")
+        print("Dados apagados. Para encerrar o acesso à pulseira: no WHOOP, remova o app em Mais → Integrações (ou rode\n"
+              "'healthmon desconectar-whoop' ANTES de apagar); na Garmin, revogue a chave pessoal no site.")
         return 0
     return 1
 

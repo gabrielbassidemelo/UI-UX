@@ -243,7 +243,9 @@ PLAUSIBLE = {"resting_hr": (25, 130), "min_hr": (20, 150), "max_hr": (40, 240), 
              "stress_max": (1, 100), "bb_max": (1, 100), "bb_min": (1, 100), "spo2_avg": (60, 100),
              "sleep_spo2_avg": (60, 100), "sleep_spo2_low": (50, 100), "resp_avg": (4, 40), "sleep_resp_avg": (4, 40),
              "steps": (0, 150000), "calories_total": (500, 15000), "calories_resting": (500, 6000),
-             "calories_active": (0, 12000), "weight_kg": (30, 300), "body_fat_pct": (3, 60), "vo2max": (10, 100)}
+             "calories_active": (0, 12000), "weight_kg": (30, 300), "body_fat_pct": (3, 60), "vo2max": (10, 100),
+             "recovery_score": (1, 100), "strain": (0, 21), "avg_hr": (25, 220), "skin_temp_c": (20, 42),
+             "sleep_efficiency": (1, 100), "sleep_consistency": (0, 100), "sleep_need_seconds": (3600, 64800)}
 
 
 def nutrition_summary(raw: dict[str, Any]) -> dict[str, float] | None:
@@ -255,7 +257,90 @@ def nutrition_summary(raw: dict[str, Any]) -> dict[str, float] | None:
             "fat_g": num(n.get("fat"))}
 
 
+KJ_PER_KCAL = 4.184
+
+
+def _scored(o: Any) -> dict:
+    """Só registros com score_state SCORED têm medições; PENDING_SCORE e UNSCORABLE viram ausência."""
+    return o["score"] if isinstance(o, dict) and o.get("score_state") == "SCORED" and isinstance(o.get("score"), dict) else {}
+
+
+def parse_whoop(raw: dict[str, Any], day: str | None = None) -> dict[str, Any]:
+    """Leitura conforme a especificação OpenAPI oficial do WHOOP (v2). Campo ausente, nulo ou não pontuado vira
+    ausência, nunca zero. Durações em milissegundos → segundos; energia em kJ → kcal (÷ 4,184).
+    Cochilos não entram na duração da noite. A pontuação de recuperação de quem ainda está em calibração
+    (`user_calibrating`) não é usada."""
+    from .whoop import _local
+    out: dict[str, Any] = {}
+    cyc = raw.get("whoop_cycle") if isinstance(raw.get("whoop_cycle"), dict) else {}
+    cs = _scored(cyc)
+    closed = bool(cyc.get("end"))                            # ciclo em andamento: totais ainda parciais
+    out["strain"] = num(cs.get("strain"))
+    kj = num(cs.get("kilojoule"))
+    out["calories_total"] = round(kj / KJ_PER_KCAL) if kj is not None and closed else None
+    out["avg_hr"] = num(cs.get("average_heart_rate"))
+    out["max_hr"] = num(cs.get("max_heart_rate"))
+    out["steps"] = num(cyc.get("step_count")) if cyc.get("step_count") is not None else None
+    rec = _scored(raw.get("whoop_recovery"))
+    out["hrv_last_night"] = num(rec.get("hrv_rmssd_milli"))
+    out["resting_hr"] = num(rec.get("resting_heart_rate"))
+    out["sleep_spo2_avg"] = num(rec.get("spo2_percentage"))
+    out["skin_temp_c"] = num(rec.get("skin_temp_celsius"))
+    out["recovery_score"] = None if rec.get("user_calibrating") else num(rec.get("recovery_score"))
+    sleeps = [s for s in (raw.get("whoop_sleep") or []) if isinstance(s, dict) and not s.get("nap")]
+    scored = [s for s in sleeps if _scored(s)]
+    if scored:
+        def asleep(s: dict) -> float:
+            st = _scored(s).get("stage_summary") or {}
+            return sum(num(st.get(k)) or 0 for k in ("total_light_sleep_time_milli", "total_slow_wave_sleep_time_milli", "total_rem_sleep_time_milli"))
+        main = max(scored, key=asleep)                       # sono principal da noite
+        sc = _scored(main)
+        st = sc.get("stage_summary") or {}
+        ms = lambda k: (num(st.get(k)) / 1000 if num(st.get(k)) is not None else None)   # noqa: E731
+        deep, light, rem = ms("total_slow_wave_sleep_time_milli"), ms("total_light_sleep_time_milli"), ms("total_rem_sleep_time_milli")
+        if None not in (deep, light, rem):
+            out.update(sleep_seconds=deep + light + rem, deep_seconds=deep, light_seconds=light, rem_seconds=rem)
+        out["awake_seconds"] = ms("total_awake_time_milli")
+        out["sleep_disturbances"] = num(st.get("disturbance_count"))
+        out["sleep_score"] = num(sc.get("sleep_performance_percentage"))
+        out["sleep_efficiency"] = num(sc.get("sleep_efficiency_percentage"))
+        out["sleep_consistency"] = num(sc.get("sleep_consistency_percentage"))
+        out["sleep_resp_avg"] = num(sc.get("respiratory_rate"))
+        need = sc.get("sleep_needed") or {}
+        parts = [num(need.get(k)) for k in ("baseline_milli", "need_from_sleep_debt_milli", "need_from_recent_strain_milli", "need_from_recent_nap_milli")]
+        if parts[0] is not None:
+            out["sleep_need_seconds"] = sum(p or 0 for p in parts) / 1000
+        s0, s1 = _local(main.get("start"), main.get("timezone_offset")), _local(main.get("end"), main.get("timezone_offset"))
+        out["sleep_start"] = s0.isoformat(timespec="seconds") if s0 else None
+        out["sleep_end"] = s1.isoformat(timespec="seconds") if s1 else None
+    works = [w for w in (raw.get("whoop_workout") or []) if isinstance(w, dict)]
+    if works:
+        out["activity_count"] = float(len(works))
+    for k, (lo, hi) in PLAUSIBLE.items():
+        if isinstance(out.get(k), (int, float)) and not lo <= out[k] <= hi:
+            out[k] = None
+    return {k: v for k, v in out.items() if v is not None}
+
+
+def parse_whoop_workout(w: dict[str, Any]) -> dict[str, Any] | None:
+    from .whoop import _local
+    if not isinstance(w, dict) or not w.get("id"):
+        return None
+    st, en = _local(w.get("start"), w.get("timezone_offset")), _local(w.get("end"), w.get("timezone_offset"))
+    sc = _scored(w)
+    kj = num(sc.get("kilojoule"))
+    return {"activity_id": f"whoop-{w['id']}", "date": st.date().isoformat() if st else None,
+            "start_local": st.isoformat(sep=" ", timespec="seconds") if st else None,
+            "type": str(w.get("sport_name") or "atividade")[:60], "name": str(w.get("sport_name") or "Atividade")[:60],
+            "duration_s": (en - st).total_seconds() if st and en else None, "distance_m": num(sc.get("distance_meter")),
+            "calories": round(kj / KJ_PER_KCAL) if kj is not None else None, "avg_hr": num(sc.get("average_heart_rate")),
+            "max_hr": num(sc.get("max_heart_rate")), "aerobic_te": None, "anaerobic_te": None,
+            "training_load": num(sc.get("strain"))}
+
+
 def parse_day(raw: dict[str, Any], day: str | None = None) -> dict[str, Any]:
+    if any(k.startswith("whoop_") for k in raw):             # fonte WHOOP
+        return parse_whoop(raw, day)
     if "daily_summary" in raw or "heart_rate" in raw:        # fonte oficial
         return parse_official(raw, day)
     out: dict[str, Any] = {}

@@ -5,7 +5,18 @@
 fuso_horario = "America/Sao_Paulo"
 # O peso NÃO é configurado aqui: registre pesagens reais no painel (Composição corporal).
 
+[fonte]
+# Pulseira que alimenta o sistema: "whoop" (padrão) ou "garmin".
+dispositivo = "whoop"
+
+[whoop]
+# API oficial do WHOOP (v2). Client ID e Client Secret do seu app ficam em secrets.env
+# (WHOOP_CLIENT_ID e WHOOP_CLIENT_SECRET); a autorização é feita no painel, em Configurações.
+# Limites publicados pelo WHOOP: 100 requisições por minuto e 10.000 por dia. Teto próprio, bem abaixo:
+max_requisicoes_dia = 2000
+
 [garmin]
+# (só vale com [fonte] dispositivo = "garmin")
 # "oficial" = Garmin Connect Personal API (padrão; chave em secrets.env: GARMIN_PERSONAL_API_KEY)
 # "nao_oficial" = biblioteca garminconnect (DESATIVADA por padrão; exige pip install "healthmon[nao-oficial]")
 fonte = "oficial"

@@ -31,6 +31,14 @@ def process_day(db: Database, day: str) -> dict[str, Any]:
         if not db.q1("SELECT 1 FROM meals WHERE date=?", (day,)):
             db.insert("meals", {"date": day, "description": "Total registrado no Garmin Connect", **ns,
                                 "method": "garmin", "uncertainty_pct": 20.0, "created_at": utcnow()})
+    for w in raw.get("whoop_workout") or []:
+        from .parse import parse_whoop_workout
+        pw = parse_whoop_workout(w)
+        if pw:
+            import json
+            pw["raw"] = json.dumps(w, ensure_ascii=False)
+            pw["date"] = pw["date"] or day
+            db.upsert_activity(pw)
     acts = raw.get("activities") or []
     if isinstance(acts, dict):
         acts = next((v for v in acts.values() if isinstance(v, list)), [])

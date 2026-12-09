@@ -14,7 +14,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import Response
 
 from .. import analysis as an
-from .. import backup, calibration, garmin_validation, kb, labs, learning, offsite, safety
+from .. import backup, calibration, kb, labs, learning, offsite, safety, sources, whoop
 from .. import metabolism as met, nutrition as nut, planner, profile as prof
 from .. import stats, supplements as sup, training as tr
 from ..config import Config
@@ -476,7 +476,7 @@ def register(app: FastAPI, cfg: Config, db: Database, ref_day: Callable[[], date
 
     @app.get("/api/garmin/conferencia")
     def garmin_conf(dia: str | None = None):
-        return garmin_validation.comparison(db, day_arg(dia) if dia else ref_day())
+        return sources.comparison(db, cfg, day_arg(dia) if dia else ref_day())
 
     @app.post("/api/garmin/conferencia")
     async def garmin_conf_post(request: Request):
@@ -486,7 +486,7 @@ def register(app: FastAPI, cfg: Config, db: Database, ref_day: Callable[[], date
         if not isinstance(b.get("chave"), str):
             raise HTTPException(400, "chave: obrigatória")
         d = day_arg(b.get("dia")).isoformat()
-        guard(lambda: garmin_validation.record_check(db, b["chave"], b["ok"], d))
+        guard(lambda: sources.record_check(db, cfg, b["chave"], b["ok"], d))
         return {"ok": True}
 
     @app.get("/api/backup/status")
@@ -537,15 +537,37 @@ def register(app: FastAPI, cfg: Config, db: Database, ref_day: Callable[[], date
     def sistema():
         d = ref_day()
         store = an.load_store(db, d, 100)
+        dev = sources.info(cfg)
+        is_whoop = dev["dispositivo"] == "whoop"
         return {"fonte": cfg.get("garmin", "fonte", "oficial"), "chave": key_expiry_status(cfg),
-                "nao_disponiveis_na_api_oficial": NOT_IN_PERSONAL_API, "qualidade": stats.data_quality(store, d),
+                "dispositivo": dev["dispositivo"], "dispositivo_nome": dev["nome"], "app": dev["app"],
+                "whoop": whoop.status(cfg, db) if is_whoop else None,
+                "nao_disponiveis_na_api_oficial": whoop.NOT_IN_API if is_whoop else NOT_IN_PERSONAL_API,
+                "qualidade": stats.data_quality(store, d),
                 "execucoes": db.q("SELECT job, started_at, finished_at, status, detail FROM job_runs ORDER BY id DESC LIMIT 25"),
                 "falhas_7d": db.q1("SELECT COUNT(*) n FROM job_runs WHERE status!='ok' AND status!='executando' AND started_at>=?",
                                    ((d - timedelta(days=7)).isoformat(),))["n"],
                 "push_inscritos": db.q1("SELECT COUNT(*) n FROM push_subscriptions")["n"],
                 "requisicoes_garmin_hoje": db.get_setting("garmin_req_count", "—"),
-                "dados_reais_validados": db.get_setting("garmin_validado_em"),
+                "dados_reais_validados": db.get_setting("whoop_validado_em" if is_whoop else "garmin_validado_em"),
                 "ia_modo": cfg.get("ia", "modo")}
+
+    # ------------------------------------------------------------------ WHOOP (OAuth)
+    @app.post("/api/whoop/conectar")
+    def whoop_connect():
+        """Só quem está logado no painel inicia a conexão. Devolve o endereço de consentimento do WHOOP."""
+        try:
+            return {"url": whoop.start_authorization(cfg, db)}
+        except Exception as e:  # noqa: BLE001 — AuthRequired traz texto próprio, sem segredos
+            raise HTTPException(400, str(e)) from None
+
+    @app.post("/api/whoop/desconectar")
+    def whoop_disconnect():
+        return whoop.disconnect(cfg)
+
+    @app.get("/api/whoop/status")
+    def whoop_status():
+        return whoop.status(cfg, db)
 
     @app.get("/api/push/chave")
     def push_key():

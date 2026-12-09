@@ -76,7 +76,8 @@ def evaluate(cfg: Config, db: Database, day: date) -> list[int]:
 def evaluate_key_expiry(cfg: Config, db: Database) -> int | None:
     """Aviso antecipado do vencimento da chave pessoal da Garmin (14 e 3 dias antes; e após vencer)."""
     from .garmin_official import key_expiry_status
-    if cfg.get("garmin", "fonte", "oficial") != "oficial":
+    from . import sources
+    if sources.device(cfg) != "garmin" or cfg.get("garmin", "fonte", "oficial") != "oficial":
         return None
     st = key_expiry_status(cfg)
     if st["nivel"] not in ("aviso", "critico", "expirada"):
@@ -99,6 +100,11 @@ def evaluate_sync(cfg: Config, db: Database, auth_error: bool = False) -> int | 
     cooldown = min(24.0, float(cfg.get("notificacoes", "cooldown_horas", 72)))
     if auth_error:
         if _cooldown_ok(db, "falha_sincronizacao", cooldown):
+            from . import sources
+            if sources.device(cfg) == "whoop":
+                return db.add_alert(date.today().isoformat(), "falha_sincronizacao", "atencao", "Reconecte o WHOOP",
+                                    "O WHOOP recusou o acesso (autorização expirada, revogada ou ainda não feita). Abra o "
+                                    "painel → Mais → Configurações → WHOOP e toque em Conectar WHOOP.", {})
             return db.add_alert(date.today().isoformat(), "falha_sincronizacao", "atencao",
                                 "Acesso à Garmin recusado",
                                 "A chave pessoal está ausente, inválida ou expirada. Gere uma nova chave no site da "
@@ -113,7 +119,7 @@ def evaluate_sync(cfg: Config, db: Database, auth_error: bool = False) -> int | 
     if (stale or three_fail) and hist and _cooldown_ok(db, "falha_sincronizacao", cooldown):
         return db.add_alert(date.today().isoformat(), "falha_sincronizacao", "atencao",
                             TITLES["falha_sincronizacao"],
-                            "Nenhuma sincronização bem-sucedida recente. Abra o Garmin Connect no iPhone com a pulseira por "
+                            "Nenhuma sincronização bem-sucedida recente. Abra o app da pulseira no iPhone com ela por "
                             "perto; se persistir, veja Configurações › Histórico de execuções.",
                             {"ultima_ok": last_ok, "ultimos": [h["status"] for h in hist]})
     return None

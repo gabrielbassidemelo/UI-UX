@@ -191,6 +191,7 @@ def test_catch_up_generates_missed_reports_and_flags_interrupted(cfg, db, monkey
 
 
 def test_misconfigured_source_does_not_crash_service(cfg, db):
+    cfg.data["fonte"] = {"dispositivo": "garmin"}
     cfg.data["garmin"]["fonte"] = "inexistente"
     res = Service(cfg, db).sync(["2026-11-20"])
     assert res["status"] == "erro" and res["erro"] == "configuracao"

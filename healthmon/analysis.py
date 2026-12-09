@@ -20,6 +20,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from .db import Database
+from . import sources as _sources
 from .metrics import CORE, METRICS, display_value
 from .parse import PLAUSIBLE
 
@@ -496,7 +497,7 @@ def day_snapshot(db: Database, day: date, window: int = 28, min_n: int = 10) -> 
     return {
         "dia": day.isoformat(),
         "avaliacoes": {k: a.as_dict() for k, a in assessments.items() if a.valor is not None},
-        "ausentes": [k for k in CORE if assessments[k].valor is None],
+        "ausentes": [k for k in (_sources.core(db) or CORE) if assessments[k].valor is None and k not in _sources.not_provided(db)],
         "recuperacao": rec.__dict__,
         "regularidade_sono": sleep_regularity(store, day),
     }

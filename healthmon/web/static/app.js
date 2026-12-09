@@ -93,7 +93,7 @@
   // ---------------------------------------------------------------- navegação
   const TITLES = { hoje: "Hoje", saude: "Saúde", treino: "Treino", nutricao: "Comida", mais: "Mais", metabolismo: "Metabolismo",
     composicao: "Composição corporal", suplementos: "Suplementação", exames: "Exames laboratoriais", evolucao: "Evolução",
-    recomendacoes: "Recomendações", relatorios: "Relatórios", config: "Configurações", garmin: "Conferência Garmin" };
+    recomendacoes: "Recomendações", relatorios: "Relatórios", config: "Configurações", garmin: "Conferência com o app" };
   function go(tab, sub = null) { state.tab = tab; state.sub = sub; render(); window.scrollTo(0, 0); }
   $$("nav.tabs button").forEach((b) => (b.onclick = () => go(b.dataset.tab)));
   $("#btn-back").onclick = () => go("mais");
@@ -112,7 +112,8 @@
   const TILES = [["sleep_seconds", "Sono", '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>'],
     ["hrv_last_night", "HRV da noite", '<path d="M3 12h4l2-6 4 12 2-6h6"/>'],
     ["resting_hr", "FC de repouso", '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>'],
-    ["bb_max", "Energia", '<path d="M13 3L5 14h6l-1 7 8-11h-6l1-7z"/>']];
+    ["recovery_score", "Recuperação", '<path d="M13 3L5 14h6l-1 7 8-11h-6l1-7z"/>'],
+    ["bb_max", "Energia", '<path d="M13 3L5 14h6l-1 7 8-11h-6l1-7z"/>'], ["strain", "Esforço", '<path d="M4 18l5-6 4 3 7-9"/>']];
   async function vHoje() {
     if (!SYMS.length) SYMS = (await api("/api/seguranca/triagem")).sintomas;
     const [h, cal, ov] = await Promise.all([api("/api/home"), api("/api/calibracao"), api("/api/overview")]);
@@ -123,7 +124,7 @@
     const trBloq = sg.bloqueios.treino_plano, nuBloq = sg.bloqueios.metas_nutricionais || sg.bloqueios.metas_peso;
     const I = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
     // ---- veredito em linguagem simples
-    const fora = TILES.filter(([k]) => av[k] && av[k].leitura === "desfavoravel").map(([, nome]) => nome === "Sono" || nome === "Energia" ? nome.toLowerCase() : nome);
+    const fora = TILES.filter(([k]) => av[k] && av[k].leitura === "desfavoravel").map(([, nome]) => /^(HRV|FC)/.test(nome) ? nome : nome.toLowerCase());
     const lista = fora.length ? fora.join(", ").replace(/, ([^,]*)$/, " e $1") : "";
     const V = {
       normal: ["ok", "✓", 100, "Corpo recuperado", "Bom dia para treinar", "Seus sinais estão dentro do seu normal. Pode seguir o treino planejado."],
@@ -146,7 +147,7 @@
         : a.leitura === "favoravel" ? ["good", "Acima do normal"] : a.base_confiavel ? ["", "No seu normal"] : ["", "Aprendendo seu padrão"];
       return `<button class="tile" data-tab="saude"><span class="lbl">${I(ico)}${esc(nome)}</span><div class="val">${num}</div><span class="pill ${st[0]}">${st[1]}</span>
         ${a.mediana != null && a.base_confiavel ? `<span class="usual">Seu normal: ${esc(fmtVal(k, a.mediana))}</span>` : ""}</button>`; };
-    const tiles = TILES.map(tile).join("");
+    const tiles = TILES.map(tile).filter(Boolean).slice(0, 4).join("");
     // ---- plano de hoje
     const trTxt = trBloq && s.tipo !== "descanso" ? ["Treino suspenso", "Veja o motivo em Treino"]
       : s.tipo === "forca" ? [s.titulo, `Musculação · cerca de ${s.sessao.duracao_min} min · ${s.sessao.exercicios.length} exercícios`]
@@ -228,9 +229,9 @@
 
   // ---------------------------------------------------------------- SAÚDE
   const AREAS = {
-    recuperacao: { nome: "Recuperação", keys: ["hrv_last_night", "bb_max", "training_readiness", "stress_avg", "bb_min", "sleep_stress_avg", "recovery_time_h"] },
-    sono: { nome: "Sono", keys: ["sleep_seconds", "sleep_score", "deep_seconds", "rem_seconds", "light_seconds", "awake_seconds", "awake_count", "sleep_resp_avg", "sleep_spo2_avg", "skin_temp_dev"] },
-    coracao: { nome: "Coração", keys: ["resting_hr", "hrv_last_night", "hrv_weekly_avg", "vo2max", "min_hr", "max_hr", "spo2_avg"] },
+    recuperacao: { nome: "Recuperação", keys: ["recovery_score", "hrv_last_night", "strain", "bb_max", "training_readiness", "stress_avg", "bb_min", "sleep_stress_avg", "recovery_time_h"] },
+    sono: { nome: "Sono", keys: ["sleep_seconds", "sleep_score", "deep_seconds", "rem_seconds", "light_seconds", "awake_seconds", "awake_count", "sleep_efficiency", "sleep_consistency", "sleep_need_seconds", "sleep_disturbances", "sleep_resp_avg", "sleep_spo2_avg", "skin_temp_dev", "skin_temp_c"] },
+    coracao: { nome: "Coração", keys: ["resting_hr", "hrv_last_night", "hrv_weekly_avg", "avg_hr", "vo2max", "min_hr", "max_hr", "spo2_avg"] },
   };
   async function vSaude() {
     const A = AREAS[state.area];
@@ -399,7 +400,7 @@
     const items = [["metabolismo", "Metabolismo", "TMB, gasto diário e incerteza"], ["composicao", "Composição corporal", "Peso, gordura e tendência"],
       ["suplementos", "Suplementação", "Avaliação por evidência"], ["exames", "Exames laboratoriais", "Registro e tendências"],
       ["evolucao", "Evolução", "Objetivos, períodos e experimentos"], ["recomendacoes", "Recomendações", "Plano do dia e histórico"],
-      ["relatorios", "Relatórios", "Diário, noturno, semanal, mensal"], ["garmin", "Conferência Garmin", "Compare com o app Garmin Connect"],
+      ["relatorios", "Relatórios", "Diário, noturno, semanal, mensal"], ["garmin", "Conferência com o app", `Compare com o ${META.app}`],
       ["config", "Configurações", "Perfil, triagem, backup, sistema"]];
     view.innerHTML = `<div class="menu">${items.map(([k, t, d]) => `<button data-go="${k}"><b>${t}</b><small>${d}</small></button>`).join("")}</div>
       <p class="small muted" style="margin-top:16px">${esc(META.aviso)}</p>`;
@@ -413,7 +414,7 @@
     $("#subtitle").textContent = "Estimativas, não medições clínicas";
     const e = m.estimativa, b = m.tmb, vias = Object.entries(m.vias);
     const all = vias.flatMap(([, v]) => v.intervalo), mn = Math.min(...all, 1500) - 100, mx = Math.max(...all, 3000) + 100;
-    const NOME = { formula: "Fórmula × atividade", garmin: "Calorias do Garmin", adaptativa: "Recalibrada pelos seus dados" };
+    const NOME = { formula: "Fórmula × atividade", garmin: "Calorias medidas pela pulseira", adaptativa: "Recalibrada pelos seus dados" };
     view.innerHTML = `<div class="notice">${esc(m.aviso)}</div>
       <div class="card"><h3 class="sec">Gasto diário total estimado</h3>${e ? `<div class="big">${nf(e.kcal)} kcal</div><p class="small">Intervalo plausível: ${nf(e.intervalo[0])}–${nf(e.intervalo[1])} kcal · origem: ${esc(e.origem)}</p>${chip(e.confianca, CONF[e.confianca])}` : `<p class="muted">Complete o perfil (sexo, nascimento, altura) para estimar.</p>`}
         ${m.adaptativa_indisponivel ? `<p class="notice">Recalibração ainda indisponível: ${esc(m.adaptativa_indisponivel)}</p>` : ""}
@@ -601,15 +602,20 @@
         ${loc.existe ? `<a class="secondary tap" id="bk-dl" href="/api/backup/baixar" download>Baixar backup cifrado</a>` : ""}
         <p class="small muted">Guarde uma cópia no app Arquivos/iCloud uma vez por semana. Ela só abre com a sua chave de recuperação.</p></div>
       <h2>Fonte de dados e sistema</h2><div class="card">
-        <div class="row"><span>Integração Garmin</span><span class="r">${s.fonte === "oficial" ? "API oficial (Personal API)" : "não oficial"}</span></div>
+        <div class="row"><span>Pulseira</span><span class="r">${esc(s.dispositivo_nome)} · API oficial</span></div>
+        ${s.whoop ? `<div class="row"><span>Conexão com o WHOOP</span><span class="r">${s.whoop.conectado && !s.whoop.reconectar ? chip("ok", "conectado") : chip("media", s.whoop.reconectar ? "reconectar" : "não conectado")}</span></div>
+          ${!s.whoop.credenciais_do_app ? `<p class="notice">Falta gravar no servidor o Client ID e o Client Secret do seu app do WHOOP (veja o roteiro de implantação).</p>`
+            : s.whoop.pendencia ? `<p class="notice">${esc(s.whoop.pendencia)}</p>`
+            : `<div class="hstack"><button class="${s.whoop.conectado && !s.whoop.reconectar ? "secondary" : "primary"}" id="whoop-on">${s.whoop.conectado ? "Reconectar WHOOP" : "Conectar WHOOP"}</button>${s.whoop.conectado ? `<button class="secondary" id="whoop-off">Desconectar</button>` : ""}</div>
+              <p class="small muted">Você será levado ao site do WHOOP para autorizar a leitura de recuperação, sono, esforço e treinos. Nome, e-mail e senha não são pedidos nem guardados aqui.</p>`}` : ""}
         <div class="row"><span>Validação com dados reais</span><span class="r">${s.dados_reais_validados ? "validada em " + dtBR(s.dados_reais_validados) : chip("media", "ainda não validada")}</span></div>
-        <div class="row"><span>Chave pessoal</span><span class="r">${key.configurada ? `expira em ${key.dias} dia(s)` : "data de expiração não informada"}</span></div>
+        ${s.dispositivo === "garmin" ? `<div class="row"><span>Chave pessoal</span><span class="r">${key.configurada ? `expira em ${key.dias} dia(s)` : "data de expiração não informada"}</span></div>` : ""}
         <div class="row"><span>Qualidade dos dados (14 dias)</span><span class="r">${s.qualidade.pontuacao}/100 · ${esc(s.qualidade.nivel)}</span></div>
         <div class="row"><span>Tarefas com falha (7 dias)</span><span class="r">${s.falhas_7d}</span></div>
         <div class="row"><span>IA generativa</span><span class="r">${esc({ regras: "desligada (regras e estatística)", local: "modelo local", nuvem: "nuvem" }[s.ia_modo] || s.ia_modo)}</span></div>
         <div class="row"><span>Base científica</span><span class="r">${evs.total} referências</span></div>
         <div class="row wrap"><span>Verificação das referências<small>${esc(evs.aviso)}</small></span><span class="r">${evs.por_classe.verificada} verificadas · ${evs.por_classe.parcialmente_verificada} parciais · ${evs.por_classe.nao_verificada} não verificadas · ${evs.por_classe.inadequada} inadequadas</span></div>
-        <p class="small muted">Fora da API oficial: ${esc(s.nao_disponiveis_na_api_oficial.join("; "))}.${s.qualidade.nao_fornecidos.length ? " Não fornecidos nos últimos 90 dias: " + esc(s.qualidade.nao_fornecidos.join(", ")) + "." : ""}</p>
+        <p class="small muted">A API do ${esc(s.dispositivo_nome)} não entrega: ${esc(s.nao_disponiveis_na_api_oficial.join("; "))}.${s.qualidade.nao_fornecidos.length ? " Não fornecidos nos últimos 90 dias: " + esc(s.qualidade.nao_fornecidos.join(", ")) + "." : ""}</p>
         <details><summary>Histórico de execuções</summary><div class="inner">${s.execucoes.map((e) => `<div class="row"><span>${esc(e.job)}<small>${dtBR(e.started_at)}${e.status !== "ok" ? " · " + esc(e.detail || "") : ""}</small></span><span class="r">${chip(e.status === "ok" ? "ok" : "erro", e.status)}</span></div>`).join("") || "Sem execuções registradas."}</div></details>
         <details><summary>Indicadores fornecidos pelo dispositivo (30 dias)</summary><div class="inner">${Object.values(st.disponibilidade).map((r) => `<div class="row"><span>${esc(r.rotulo)}</span><span class="r">${esc(r.status)} · ${r.dias_com_dado}/${r.dias}</span></div>`).join("")}</div></details></div>
       <button id="btn-logout" class="secondary">Sair</button><p class="small muted">${esc(META.aviso)}</p>`;
@@ -626,6 +632,9 @@
       Object.keys(d).forEach((k) => { if (d[k] === "") d[k] = null; });
       await post("/api/perfil", d); toast("Perfil salvo"); render(); });
     $("#btn-logout").onclick = async () => { await post("/api/logout"); location.href = "/login"; };
+    const won = $("#whoop-on"), woff = $("#whoop-off");
+    if (won) won.onclick = async () => { try { const r = await post("/api/whoop/conectar"); location.href = r.url; } catch (e) { toast(e.message); } };
+    if (woff) woff.onclick = async () => { try { await post("/api/whoop/desconectar"); toast("WHOOP desconectado"); render(); } catch (e) { toast(e.message); } };
     $("#push-test").onclick = async () => { try { await post("/api/push/teste"); toast("Teste enviado"); } catch (e) { toast(e.message); } };
     $("#push-on").onclick = async () => {
       try {
@@ -640,11 +649,11 @@
   }
 
   async function vGarmin() {
-    $("#subtitle").textContent = "Compare com o app Garmin Connect";
+    $("#subtitle").textContent = `Compare com o ${META.app}`;
     const g = await api(`/api/garmin/conferencia${state.gday ? "?dia=" + encodeURIComponent(state.gday) : ""}`);
     state.gday = g.dia;
     const SIT = { confere: ["ok", "Igual"], diverge: ["erro", "Diferente"] };
-    view.innerHTML = `<div class="notice">Abra o app Garmin Connect, na data abaixo, e compare cada valor. ${esc(g.onde_ver_no_app)}</div>
+    view.innerHTML = `<div class="notice">Abra o ${esc(META.app)}, na data abaixo, e compare cada valor. ${esc(g.onde_ver_no_app)}</div>
       <div class="card"><label class="select">Dia<input id="g-day" type="date" value="${esc(g.dia)}" max="${todayISO()}"></label>
       ${g.itens.map((i) => `<div class="row conf"><span>${esc(i.rotulo)}<small>${i.valor == null ? "sem valor no sistema" : "no sistema: " + esc(i.valor)}</small>
         ${SIT[i.situacao] ? chip(...SIT[i.situacao]) : ""}</span>
@@ -667,6 +676,7 @@
   };
   (async () => {
     META = await api("/api/meta");
+    Object.values(AREAS).forEach((A) => { A.keys = A.keys.filter((k) => !(META.nao_fornece || []).includes(k)); });
     $("#demo-banner").hidden = !META.demo;
     await render();
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});

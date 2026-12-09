@@ -154,7 +154,7 @@ def tdee(db: Database, cfg: Config, end: date | None = None, days: int = 28) -> 
     if len(gc) >= 7:
         m = st.mean(gc)
         out["vias"]["garmin"] = {"kcal": round(m), "intervalo": [round(m * 0.8), round(m * 1.2)], "n_dias": len(gc),
-                                 "detalhe": "média das calorias totais do Garmin; vestíveis de pulso erram o "
+                                 "detalhe": "média das calorias totais medidas pela pulseira; vestíveis de pulso erram o "
                                             "gasto energético com frequência em 20% ou mais"}
 
     wt = weight_trend(db, end, days)
@@ -201,7 +201,7 @@ def tdee(db: Database, cfg: Config, end: date | None = None, days: int = 28) -> 
         out["sub_registro"] = {"refs": REFS["adaptacao"], "texto": (
             "O gasto calculado pelos seus registros ficou muito abaixo do previsto para o seu corpo. A explicação mais "
             "comum é registro alimentar incompleto (estudos mostram sub-registro de até ~50%). Por segurança, as metas "
-            "usam a estimativa por fórmula e Garmin, não a recalibrada.")}
+            "usam a estimativa por fórmula e pela pulseira, não a recalibrada.")}
         v = {k: x for k, x in v.items() if k != "adaptativa"}
     if "adaptativa" in v:
         best, src, conf = v["adaptativa"], "adaptativa (seus dados de ingestão e peso)", "média"
@@ -211,7 +211,7 @@ def tdee(db: Database, cfg: Config, end: date | None = None, days: int = 28) -> 
         k = (v["garmin"]["kcal"] + v["formula"]["kcal"]) / 2
         best = {"kcal": round(k), "intervalo": [min(v["garmin"]["intervalo"][0], v["formula"]["intervalo"][0]),
                                                 max(v["garmin"]["intervalo"][1], v["formula"]["intervalo"][1])]}
-        src, conf = "média entre Garmin e fórmula (ainda sem dados para recalibrar)", "baixa"
+        src, conf = "média entre a pulseira e a fórmula (ainda sem dados para recalibrar)", "baixa"
     elif v:
         name = next(iter(v))
         best, src, conf = v[name], name, "baixa"

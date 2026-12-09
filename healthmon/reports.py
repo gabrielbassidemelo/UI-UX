@@ -152,7 +152,7 @@ def daily(cfg: Config, db: Database, day: date, sync_failed: bool = False) -> Re
     if "sleep_seconds" in missing or "sleep_score" in missing:
         doc.note("O sono da última noite ainda não estava sincronizado no momento deste relatório"
                  + (" (houve falha de sincronização)." if sync_failed else ".")
-                 + " Abra o app Garmin Connect no iPhone com a pulseira por perto para forçar a sincronização.")
+                 + " Abra o app da pulseira no iPhone com ela por perto para forçar a sincronização.")
     if missing:
         doc.p("Indicadores ausentes hoje: " + ", ".join(_missing_labels(missing)) + ".")
 
@@ -165,7 +165,7 @@ def daily(cfg: Config, db: Database, day: date, sync_failed: bool = False) -> Re
 
     doc.h("Noite anterior")
     sleep_keys = ["sleep_seconds", "sleep_score", "deep_seconds", "light_seconds", "rem_seconds",
-                  "awake_seconds", "awake_count", "sleep_resp_avg", "sleep_spo2_avg", "sleep_spo2_low",
+                  "awake_seconds", "awake_count", "sleep_efficiency", "sleep_consistency", "sleep_resp_avg", "sleep_spo2_avg", "sleep_spo2_low",
                   "sleep_stress_avg", "skin_temp_dev"]
     doc.table(["Indicador", "Hoje", "Sua mediana", "Comparação"],
               [_cmp_row(av[k]) for k in sleep_keys if k in av])
@@ -178,8 +178,8 @@ def daily(cfg: Config, db: Database, day: date, sync_failed: bool = False) -> Re
               f"leve {100*r['light_seconds']/tot:.0f}%, REM {100*r['rem_seconds']/tot:.0f}%.")
 
     doc.h("HRV, frequência cardíaca e energia")
-    keys = ["hrv_last_night", "hrv_weekly_avg", "resting_hr", "bb_max", "training_readiness",
-            "recovery_time_h", "vo2max"]
+    keys = ["recovery_score", "hrv_last_night", "hrv_weekly_avg", "resting_hr", "bb_max", "training_readiness",
+            "recovery_time_h", "vo2max", "strain"]
     doc.table(["Indicador", "Hoje", "Sua mediana", "Comparação"], [_cmp_row(av[k]) for k in keys if k in av])
     if r.get("hrv_status"):
         doc.p(f"Status de HRV informado pela Garmin: {r['hrv_status']}.")
@@ -263,7 +263,7 @@ def nightly(cfg: Config, db: Database, day: date) -> Report:
     keys = ["stress_avg", "stress_max", "stress_high_seconds", "bb_max", "bb_min", "bb_charged", "bb_drained"]
     doc.table(["Indicador", "Hoje", "Sua mediana", "Comparação"], [_cmp_row(av[k]) for k in keys if k in av])
     if r.get("calories_total") is not None:
-        cal = f"Gasto energético estimado pela Garmin: {fmt('calories_total', r['calories_total'])}"
+        cal = f"Gasto energético estimado pela pulseira: {fmt('calories_total', r['calories_total'])}"
         if r.get("calories_active") is not None:
             cal += f" (ativas: {fmt('calories_active', r['calories_active'])})"
         doc.p(cal + ". Estimativas de vestíveis podem ter erro considerável.")

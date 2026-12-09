@@ -21,7 +21,9 @@ from ..sync import availability, today_local
 
 STATIC = Path(__file__).parent / "static"
 COOKIE = "hm_session"
-PUBLIC = {"/login", "/api/login", "/healthz", "/manifest.webmanifest", "/sw.js"}
+# /whoop/callback é público porque o navegador chega nele vindo do site do WHOOP (o cookie de sessão é
+# SameSite=Strict e não acompanha). A proteção é o `state`: aleatório, de uso único, criado por um usuário logado.
+PUBLIC = {"/login", "/api/login", "/healthz", "/manifest.webmanifest", "/sw.js", "/whoop/callback"}
 
 
 def body_limit(path: str) -> int:
@@ -112,6 +114,27 @@ def create_app(cfg: Config, db: Database, sync_fn: Callable[[], Any] | None = No
     def index():
         return FileResponse(STATIC / "index.html")
 
+    @app.get("/whoop/callback")
+    def whoop_callback(code: str = "", state: str = "", error: str = ""):
+        from html import escape
+        from fastapi.responses import HTMLResponse
+        from .. import whoop
+        from ..garmin import AuthRequired
+        ok, msg = False, "O WHOOP não autorizou a conexão."
+        if not error:
+            try:
+                whoop.finish_authorization(cfg, db, code[:2000], state[:200])
+                ok, msg = True, "WHOOP conectado. Os dados começam a chegar na próxima sincronização."
+            except AuthRequired as e:
+                msg = str(e)
+            except Exception:  # noqa: BLE001 — nada de detalhes internos na página
+                msg = "Não foi possível concluir a conexão agora. Tente de novo pelo painel."
+        page = ("<!doctype html><html lang=pt-BR><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
+                "<meta name=robots content=noindex><title>WHOOP</title><link rel=stylesheet href=/static/style.css>"
+                f"<main class=login><h1>{'Conectado' if ok else 'Não conectado'}</h1><p>{escape(msg)}</p>"
+                "<p><a href='/'>Voltar ao painel</a></p></main></html>")
+        return HTMLResponse(page, status_code=200 if ok else 400, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+
     @app.get("/login")
     def login_page():
         return FileResponse(STATIC / "login.html")
@@ -169,6 +192,9 @@ def create_app(cfg: Config, db: Database, sync_fn: Callable[[], Any] | None = No
             "metricas": {k: {"rotulo": m.label, "unidade": m.unit, "bom": m.bom, "categoria": m.categoria,
                              "casas": m.casas} for k, m in METRICS.items()},
             "categorias": CATEGORIAS, "principais": CORE,
+            "dispositivo": __import__("healthmon.sources", fromlist=["info"]).info(cfg)["nome"],
+            "app": __import__("healthmon.sources", fromlist=["info"]).info(cfg)["app"],
+            "nao_fornece": sorted(__import__("healthmon.sources", fromlist=["info"]).info(cfg)["nao_fornece"]),
             "demo": db.get_setting("data_source") == "demo", "aviso": AVISO,
         }
 

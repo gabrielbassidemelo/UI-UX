@@ -117,6 +117,7 @@ def src(cfg, db, monkeypatch):
 
 
 def test_official_is_default_and_unofficial_is_opt_in(cfg, db):
+    cfg.data["fonte"] = {"dispositivo": "garmin"}             # o padrão do sistema é WHOOP; aqui se testa a Garmin
     assert cfg.get("garmin", "fonte") == "oficial"
     assert isinstance(make_source(cfg, db), PersonalApiSource)
     cfg.data["garmin"]["fonte"] = "qualquer"
@@ -250,6 +251,7 @@ def test_key_never_in_database_or_logs(cfg, db, src, caplog):
 
 
 def test_key_expiry_levels_and_alert(cfg, db):
+    cfg.data["fonte"] = {"dispositivo": "garmin"}
     today = date(2026, 11, 20)
     assert key_expiry_status(cfg, today)["nivel"] == "desconhecido"
     for delta, level in ((40, "ok"), (10, "aviso"), (2, "critico"), (-1, "expirada")):

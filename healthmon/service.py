@@ -5,7 +5,7 @@ import logging
 import threading
 from datetime import date, datetime, timedelta, timezone
 
-from . import alerts, notify, reports
+from . import alerts, notify, reports, sources
 from .backup import create_backup
 from .config import Config
 from .db import Database
@@ -17,7 +17,13 @@ log = logging.getLogger(__name__)
 
 
 def make_source(cfg: Config, db: Database) -> GarminSource:
-    """Fonte de dados conforme [garmin] fonte. A integração não oficial é desativada por padrão."""
+    """Fonte de dados conforme [fonte] dispositivo (padrão: WHOOP). Para Garmin vale [garmin] fonte;
+    a integração não oficial é desativada por padrão."""
+    from . import sources
+    sources.remember(db, cfg)
+    if sources.device(cfg) == "whoop":
+        from .whoop import WhoopSource
+        return WhoopSource(cfg, db)
     fonte = cfg.get("garmin", "fonte", "oficial")
     if fonte == "oficial":
         from .garmin_official import PersonalApiSource
@@ -69,7 +75,8 @@ class Service:
         """Sincronização incremental: pula dias antigos que já têm todos os endpoints gravados."""
         days = recent_days(self.cfg, n)
         done = {r["date"] for r in self.db.q(
-            "SELECT date FROM raw_payloads WHERE status IN ('ok','vazio','indisponivel') GROUP BY date HAVING COUNT(*)>=5")}
+            "SELECT date FROM raw_payloads WHERE status IN ('ok','vazio','indisponivel') GROUP BY date HAVING COUNT(*)>=?",
+            (sources.info(self.cfg)["endpoints_por_dia"],))}
         fresh = set(days[-3:])
         return [d for d in days if d in fresh or d not in done]
 
@@ -84,7 +91,12 @@ class Service:
                 sid = self.db.log_sync_start(days)
                 self.db.log_sync_end(sid, "erro", f"configuracao: {e}")
             else:
-                res = sync_days(self.cfg, self.db, src, days, retries=1 if hasattr(src, "stats") else 3)
+                if sources.device(self.cfg) == "whoop" and hasattr(src, "fetch_range"):
+                    from .sync import sync_range                # WHOOP: coleções por intervalo, 4 chamadas por sincronização
+                    res = sync_range(self.cfg, self.db, src, min(days), max(days))
+                    res["dias"] = {d: {} for d in days} if res["status"] == "ok" else {}
+                else:
+                    res = sync_days(self.cfg, self.db, src, days, retries=1 if hasattr(src, "stats") else 3)
             log.info("Sincronização %s: %s", res["status"], list(res.get("dias", {})))
             from . import profile
             profile.import_garmin_weights(self.db)

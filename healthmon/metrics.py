@@ -41,6 +41,11 @@ METRICS: dict[str, Metric] = {m.key: m for m in [
     Metric("sleep_spo2_low", "SpO2 mínima no sono", "%", "neutro", "sono"),
     Metric("sleep_stress_avg", "Estresse durante o sono", "", "baixo", "sono"),
     Metric("skin_temp_dev", "Temperatura da pele (desvio)", "°C", "neutro", "sono", casas=1),
+    Metric("skin_temp_c", "Temperatura da pele", "°C", "neutro", "sono", casas=1),
+    Metric("sleep_efficiency", "Eficiência do sono", "%", "alto", "sono"),
+    Metric("sleep_consistency", "Consistência do sono", "%", "alto", "sono"),
+    Metric("sleep_need_seconds", "Necessidade de sono (WHOOP)", "h", "neutro", "sono", casas=1),
+    Metric("sleep_disturbances", "Perturbações do sono", "", "baixo", "sono"),
     # Estresse e energia
     Metric("stress_avg", "Estresse médio", "", "baixo", "estresse"),
     Metric("stress_max", "Estresse máximo", "", "baixo", "estresse"),
@@ -54,6 +59,9 @@ METRICS: dict[str, Metric] = {m.key: m for m in [
     Metric("spo2_avg", "SpO2 média do dia", "%", "neutro", "estresse"),
     # Recuperação
     Metric("training_readiness", "Prontidão para treino", "", "alto", "recuperacao"),
+    Metric("recovery_score", "Recuperação (WHOOP)", "%", "alto", "recuperacao"),
+    Metric("strain", "Esforço do dia (Strain)", "", "neutro", "atividade", casas=1),
+    Metric("avg_hr", "FC média do dia", "bpm", "neutro", "cardio"),
     Metric("recovery_time_h", "Tempo de recuperação", "h", "baixo", "recuperacao"),
     # Atividade
     Metric("steps", "Passos", "", "alto", "atividade"),
@@ -69,7 +77,7 @@ METRICS: dict[str, Metric] = {m.key: m for m in [
 
 # Indicadores principais usados no relatório diário/semanal
 CORE = ["hrv_last_night", "resting_hr", "sleep_score", "sleep_seconds", "bb_max",
-        "stress_avg", "training_readiness", "steps"]
+        "stress_avg", "training_readiness", "steps", "recovery_score", "strain"]
 
 CATEGORIAS = {
     "cardio": "Cardiovascular",
