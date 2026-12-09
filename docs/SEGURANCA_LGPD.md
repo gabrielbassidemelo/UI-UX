@@ -3,23 +3,32 @@
 > A seção 0 é a apresentação exigida **antes de usar dados reais** (fase 3). As seções 1 a 4 descrevem a fase 2
 > e continuam válidas, exceto onde a seção 0 as atualiza (backups). O texto da fase 1 segue ao final.
 
-## 0. Antes de usar dados reais (fase 3)
+## 0. Antes de usar dados reais (atualizada em 09/12/2026: WHOOP e contas da família)
 Leia esta seção antes de digitar `AUTORIZO` no script de configuração. Até esse ponto nenhum dado real de
-saúde existe em lugar algum além da Garmin.
+saúde existe em lugar algum além da pulseira de origem (WHOOP). A descrição abaixo é do código de 09/12/2026.
+Nada disso foi executado em VM, bucket ou conta WHOOP reais.
 
 ### Onde os dados ficam
+Modo família: cada pessoa tem uma pasta própria, `data/pessoas/<usuário>/`. Tudo o que é de uma pessoa fica
+nela; o que é da casa fica em `data/` (configuração e segredos compartilhados).
+
 | Dado | Onde | Protegido como |
 |---|---|---|
-| Banco com tudo (indicadores, perfil, triagem de saúde, refeições, exames, check-ins) | Arquivo `data/healthmon.db` no disco da sua VM na Oracle, na região da conta (São Paulo ou Vinhedo) | Disco cifrado pela Oracle com chaves dela; pasta 700; contêiner sem root; nenhuma porta pública |
-| Backups diários | `data/backups/` na VM e cópia no seu bucket do Oracle Object Storage | **Cifrados antes de sair da VM** (formato HMBK2). Só abrem com a chave de recuperação, que **não está no servidor nem no bucket** |
-| Cópia independente | App Arquivos/iCloud do iPhone, quando você baixa pelo painel | O mesmo arquivo cifrado |
-| Chave de recuperação `HMRK-…` | Só com você (app Senhas). Não é gravada no servidor | Aparece uma vez no terminal; você a digita de novo (tela oculta, sem log) para conferi-la, nos ensaios e numa restauração |
-| Chave da Garmin, URL do bucket, senha do painel (hash) | `data/secrets.env` e `data/dashboard_auth.json` na VM (600) | Não entram em backup, log, relatório ou repositório |
+| Banco com tudo (indicadores, perfil, triagem de saúde, refeições, exames, check-ins), **um por pessoa** | `data/pessoas/<usuário>/healthmon.db` na VM Oracle, na região da conta (São Paulo ou Vinhedo) | Disco cifrado pela Oracle com chaves dela; pastas 700; contêiner sem root e somente leitura; nenhuma porta pública. O banco não tem cifragem própria |
+| Tokens do WHOOP, **um por pessoa** | `data/pessoas/<usuário>/whoop_tokens.json` (permissão 600) | Fora do banco e, por isso, **fora dos backups**. Não entram em log, erro ou relatório. Cada renovação troca o par de tokens |
+| Credenciais do app WHOOP (Client ID e Client Secret) | `data/secrets.env`, da casa (600) | Digitadas no terminal com a tela oculta; fora de backup, log, relatório e repositório |
+| Backups diários | `data/pessoas/<usuário>/backups/` na VM e objetos `<usuário>/healthmon-….hmbk` no seu bucket | **Cifrados antes de sair da VM** (formato HMBK2). Só abrem com a chave de recuperação, que **não está no servidor nem no bucket** |
+| Chave pública de recuperação | `data/recovery_public.key`, da casa; ou dentro da pasta da pessoa, se ela gerou chave própria | Só a parte pública fica no servidor: ele cria os backups, mas não os abre |
+| Cópia independente | App Arquivos/iCloud do iPhone, quando a pessoa baixa pelo painel | O mesmo arquivo cifrado |
+| Chave de recuperação `HMRK-…` | Só com você (app Senhas). Não é gravada no servidor | Aparece uma vez no terminal; é digitada de novo (tela oculta, sem log) para conferi-la, nos ensaios e numa restauração |
+| Hash da senha do painel, de cada pessoa | `data/pessoas/<usuário>/dashboard_auth.json` | Só o hash (scrypt), nunca a senha |
 
 ### Quem tem acesso técnico
-| Provedor | O que consegue ver |
+| Quem | O que consegue ver |
 |---|---|
-| **Garmin** | Tudo o que a pulseira envia (é a origem). O sistema só lê |
+| **Você, administrador do servidor** | **Alcança os arquivos de todas as contas**: bancos, tokens do WHOOP, backups e relatórios de cada pessoa. Quem opera a VM (usuário `ubuntu`, com `sudo` e grupo `docker`) lê tudo. A separação entre as contas vale no painel e no código, não contra quem administra a VM |
+| **Cada pessoa da família** | Só a própria conta, pelo painel (login por usuário e senha; cada requisição fica ligada à conta da sessão). Não tem acesso técnico aos arquivos de outras pessoas, mas o administrador tem |
+| **WHOOP** | Tudo o que a pulseira e a conta WHOOP registram. É a **origem** dos dados. O sistema só lê, com os escopos `read:recovery`, `read:cycles`, `read:sleep`, `read:workout` e `offline`; nome, e-mail e medidas corporais não são pedidos |
 | **Oracle** | Opera a VM e o bucket. Com acesso de administrador à infraestrutura, o disco da VM é legível (cifragem com chaves da Oracle). No bucket só há arquivo cifrado com chave que a Oracle não tem |
 | **Tailscale** | Não vê conteúdo (cifrado de ponta a ponta). Vê metadados: seus aparelhos, endereços e horários. O nome `.ts.net` do painel aparece em registros públicos de certificados |
 | **Apple** | Entrega as notificações; vê que houve uma notificação e quando. O conteúdo é cifrado e genérico |
@@ -27,13 +36,15 @@ saúde existe em lugar algum além da Garmin.
 | **Anthropic / Claude** | Nada. IA externa desabilitada; nenhum dado real foi usado no desenvolvimento |
 
 ### O que sai da VM
-1. Pedidos de leitura à API da Garmin (com a sua chave).
-2. O backup do dia, já cifrado, para o seu bucket.
-3. Notificações curtas para o iPhone ("há um novo relatório"), sem valores de saúde por padrão.
+1. Pedidos de leitura à API do WHOOP, com o token de cada pessoa conectada. Ao desconectar, um pedido de
+   revogação do acesso (`DELETE` no WHOOP).
+2. O backup do dia de cada conta, já cifrado, para o seu bucket, sob o prefixo `<usuário>/`.
+3. Notificações curtas para os iPhones ("há um novo relatório"), sem valores de saúde por padrão.
 4. Na instalação e em atualizações: download de pacotes e da tabela de alimentos (sem dados pessoais).
 
-Nada mais. Não há telemetria. O teste automatizado de privacidade confirma que os relatórios de validação
-da Garmin e o estado do backup não carregam valores de saúde, chaves ou URLs.
+Nada mais. Não há telemetria. Os testes automatizados verificam que o relatório de validação do WHOOP não
+contém valores de saúde nem tokens, e que os tokens ficam fora do banco. Isso é teste com dados sintéticos, não
+auditoria.
 
 ### O que chega ao iPhone
 Páginas do painel, pela rede privada da Tailscale com HTTPS, somente depois do login. O painel não é
@@ -43,24 +54,36 @@ só os arquivos da interface, não as respostas com dados.
 ### Seus controles
 | Você quer | Como |
 |---|---|
-| Exportar tudo | `healthmon exportar /data/exportacao.json` |
-| Apagar tudo no servidor | `healthmon apagar-dados --confirmar` |
-| Revogar o acesso à Garmin | connect.garmin.com/app/settings/personalApiToken → revogar a chave. O sistema para de coletar na hora |
-| Desativar completamente | Sequência de 6 passos em `IMPLANTACAO.md`, "Exportar, apagar e desativar tudo" |
+| Exportar tudo de uma conta (o arquivo **não é cifrado**) | `healthmon --pessoa <usuário> exportar /data/exportacao.json` |
+| Apagar os dados de uma conta | Antes, `healthmon --pessoa <usuário> desconectar-whoop`; depois `healthmon --pessoa <usuário> apagar-dados --confirmar` (digitar `APAGAR`). Não apaga os arquivos compartilhados da casa |
+| Desconectar o WHOOP de uma conta | `healthmon --pessoa <usuário> desconectar-whoop`: revoga o acesso no WHOOP e apaga os tokens do servidor. Se não confirmar a revogação, remova o app em WHOOP → Mais → Integrações |
+| Remover uma pessoa do servidor | `healthmon pessoa-remover <usuário>` (digitar `APAGAR <usuário>`). Desconecta o WHOOP e apaga a pasta da conta. **Não apaga** as cópias no bucket nem no iPhone da pessoa |
+| Trocar a senha de uma pessoa | `healthmon pessoa-senha <usuário>` (a própria pessoa digita a nova senha) |
+| Desativar completamente | Sequência de passos em `IMPLANTACAO.md`, "Exportar, apagar e desativar tudo" |
+| Se usar Garmin | Revogar a chave em connect.garmin.com/app/settings/personalApiToken; o sistema para de coletar na hora |
 
 ### Riscos que permanecem e que você aceita ao autorizar
 - O usuário que opera a VM (`ubuntu`) é administrador dela. Quem obtiver acesso a esse usuário, ou à sua conta
-  Tailscale ou Oracle, lê o banco. Proteja as três contas com senha forte e segundo fator.
-- `apagar-dados` remove banco, segredos, configuração, relatórios, exames e backups locais. Não alcança o bucket,
-  as cópias no iPhone nem os dados que continuam na Garmin.
+  Tailscale ou Oracle, lê o banco de **todas** as contas. Proteja as três contas com senha forte e segundo fator.
+- **Chave de recuperação da casa (padrão):** a mesma chave abre os backups de todas as contas que não geraram
+  chave própria. Quem guarda essa chave tem acesso aos backups de todos. Uma pessoa pode gerar chave só dela
+  (ver `RECUPERACAO_DESASTRES.md`).
+- `apagar-dados` remove, da conta indicada, banco, tokens, relatórios, exames e backups locais. **Não** revoga o
+  WHOOP (rode `desconectar-whoop` antes) e não alcança o bucket, as cópias no iPhone nem os dados que continuam
+  no WHOOP.
+- Os tokens do WHOOP ficam em arquivo (600) no disco da VM, sem cifragem própria, como o banco.
+- Menores de 18 anos: o sistema não deve ser usado por eles. A triagem bloqueia todas as áreas personalizadas
+  para quem tem menos de 18 anos, mas o cadastro da conta não confere a idade.
 - O banco em uso não tem cifragem própria: depende da cifragem de disco da Oracle e do isolamento da VM.
 - A Oracle pode recuperar a VM gratuita por ociosidade ou encerrar a conta. Mitigação: backup externo diário
   (perda máxima de 24 h) e cópia independente no iPhone. **Se os dois estiverem na Oracle e a conta for
   encerrada, só a cópia do iPhone resta.**
 - Perder a chave de recuperação torna os backups ilegíveis. Perder a chave **e** a VM significa perder o histórico.
-- Não consegui abrir os termos de uso da Oracle e da Tailscale neste ambiente; leia-os quanto a dados sensíveis.
+- Não verifiquei os termos de uso da Oracle, da Tailscale nem do WHOOP neste ambiente; leia-os quanto a dados sensíveis.
 
 ## 1. Onde os dados ficam e quem pode vê-los (fase 2)
+> Histórico: esta seção descreve a fase 2, quando a Garmin era a única pulseira e não havia contas da família.
+> Para o estado atual, veja a seção 0.
 | Provedor | O que recebe | Onde fica | Observação |
 |---|---|---|---|
 | **Garmin** | Nada de novo: só requisições de leitura dos dados que ela já tem | Nuvem Garmin | Chave pessoal revogável a qualquer momento |
@@ -84,6 +107,7 @@ de enviar dados reais, leia as políticas de privacidade e os termos de ambos qu
 O sistema é de uso pessoal: você é ao mesmo tempo titular e controlador dos dados.
 
 ## 2. Controles implementados na fase 2
+> Histórico: os itens abaixo descrevem a Garmin (fase 2). Com o WHOOP, a chave da Garmin não existe por padrão.
 - **Chave da Garmin:** digitada no terminal do servidor com eco desligado; gravada só em `secrets.env`
   (600); nunca em código, banco, relatórios ou logs (há teste que procura a chave em todos os arquivos
   gerados e nos logs).
@@ -108,6 +132,8 @@ O sistema é de uso pessoal: você é ao mesmo tempo titular e controlador dos d
   agentes; todos os testes usam dados sintéticos identificados como tais.
 
 ## 3. Sobre o Claude Code e os seus dados
+> Histórico (fase 2): o texto abaixo menciona a Garmin e a validação da Garmin.
+
 Durante este desenvolvimento, o Claude Code não teve acesso a nenhum dado seu de saúde: a rede do ambiente
 bloqueia a Garmin e nenhuma chave foi fornecida. Em sessões futuras, se você colar saídas de comandos do
 servidor, elas passam pela Anthropic. Por isso `healthmon validar-garmin` mostra apenas nomes de campos e
@@ -119,6 +145,7 @@ Ver a lista em `RELATORIO_FASE2.md`.
 ---
 
 # Fase 1: texto original
+> Histórico: este texto descreve a fase 1, com a integração não oficial da Garmin. Não vale para o estado atual.
 
 Dados de saúde são **dados pessoais sensíveis** (LGPD, art. 5º, II, e art. 11). O sistema foi desenhado
 para que eles fiquem no seu computador.

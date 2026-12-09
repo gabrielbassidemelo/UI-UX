@@ -1,15 +1,31 @@
 # Manual de uso pelo iPhone
 
-Este manual descreve o que o painel faz hoje, com os nomes que aparecem nas telas. Nada aqui foi
-testado num iPhone real neste ambiente de desenvolvimento: os passos de instalação e de notificação
-estão **pendentes de execução pelo usuário**.
+Este manual descreve o que o painel faz hoje (versão de 09/12/2026), com os nomes que aparecem nas telas. Nada aqui foi
+testado num iPhone real neste ambiente de desenvolvimento: os passos de instalação, de conexão do WHOOP e de
+notificação estão **pendentes de execução pelo usuário**.
 
 ## Instalar
 1. Ligue o app **Tailscale** no iPhone.
-2. No Safari, abra o endereço do painel (termina em `.ts.net`) e entre com a senha do dashboard.
+2. No Safari, abra o endereço do painel (termina em `.ts.net`) e entre com o usuário e a senha da sua conta.
+   Se a casa tem uma conta só, o campo de usuário não é necessário.
 3. Toque em **Compartilhar → Adicionar à Tela de Início**. O painel passa a abrir como um app.
 4. Abra o app pela Tela de Início, vá em **Mais → Configurações**, na seção **Notificações no iPhone**,
    toque em **Ativar neste aparelho** e permita. Exige iOS 16.4 ou mais recente e acesso por HTTPS.
+
+## Entrar e contas da família
+- Cada pessoa da casa tem a própria conta: usuário, senha, banco, pulseira e backups. Entre sempre com o **seu**
+  usuário. Você não vê os dados de outra pessoa, e cada uma só vê a própria conta.
+- Depois de 5 senhas erradas seguidas, a conta fica bloqueada por 15 minutos. As outras contas não são afetadas.
+- Quem administra o servidor tem acesso técnico aos arquivos de todas as contas. Isso está descrito em
+  `SEGURANCA_LGPD.md` (seção 0).
+
+## Conectar a pulseira (WHOOP)
+1. Em **Mais → Configurações**, role até **Fonte de dados e sistema** e toque em **Conectar WHOOP**.
+2. O site do WHOOP abre. Entre com a **sua** conta WHOOP e autorize a leitura de recuperação, sono, esforço e treinos.
+   Nome, e-mail e senha não são pedidos nem guardados pelo sistema.
+3. Volte ao painel. A tela confirma a conexão, e os dados começam a chegar na próxima sincronização.
+4. Se o WHOOP recusar o acesso mais tarde, a mesma seção mostra **Reconectar WHOOP**, e o painel gera o aviso
+   **Reconecte o WHOOP**. Toque no botão e autorize de novo.
 
 ## Primeiro uso
 1. **Mais → Configurações → Perfil.** Preencha **sexo biológico**, **nascimento** e **altura**. Esses três
@@ -33,7 +49,7 @@ Uso restrito a adultos (18 anos ou mais). Para menores de 18, o sistema não ger
 ## Rotina diária
 | Quando | O que fazer | Onde |
 |---|---|---|
-| Ao acordar | Abra o Garmin Connect para a pulseira sincronizar. O relatório diário sai às 08h | Notificação ou **Hoje** |
+| Ao acordar | Abra o app WHOOP e deixe a pulseira sincronizar. O relatório diário sai às 08h, com os dados que já chegaram | Notificação ou **Hoje** |
 | Manhã | Preencha o check-in (campos abaixo) e toque em **Salvar check-in** | **Hoje → Como você está?** |
 | Treino | Siga a sessão do dia e registre cada série. Ao final, toque em **Salvar sessão** | **Treino** |
 | Refeições | Escreva o que comeu com quantidades (ex.: "150 g frango grelhado, 200 g arroz cozido") e toque em **Registrar** | **Hoje** ou **Nutrição** |
@@ -118,16 +134,23 @@ Em alguns casos, a tela mostra "sem meta (evidência não verificada)" no lugar 
 A verificação foi feita por modelos de IA e não é auditoria humana independente. O link **DOI** leva ao
 registro da publicação.
 
-## Conferência Garmin
-Tela: **Mais → Conferência Garmin** ("Compare com o app Garmin Connect").
+## Conferência com o app
+Tela: **Mais → Conferência com o app** ("Compare com o app WHOOP").
 
 1. Escolha o dia (não é possível escolher data futura).
-2. Abra o app Garmin Connect, na mesma data, e compare cada valor listado.
+2. Abra o app WHOOP, na mesma data, em **Visão geral**, e compare cada valor listado:
+   - **Recuperação** (HRV, FC de repouso);
+   - **Sono** (horas, desempenho, eficiência, frequência respiratória);
+   - **Esforço** (Strain, passos, calorias).
 3. Toque em **Igual** ou **Diferente** para cada indicador. A tela mostra o valor que o sistema guardou
    ("no sistema: …") ou "sem valor no sistema".
 
-Cada resposta fica registrada no servidor. Ela serve para checar se a integração lê os valores como o
-aplicativo. A comparação com o app é feita por você. **Ainda não foi feita por este documento.** Enquanto
+Passos, calorias e Strain valem para o **ciclo** (de um sono ao seguinte), não para o dia de meia-noite a
+meia-noite: pequenas diferenças são esperadas. Estresse, Body Battery e VO2 máx. não aparecem aqui, porque o
+WHOOP não entrega esses indicadores.
+
+Cada resposta fica registrada no servidor, na conta da pessoa. Ela serve para checar se a integração lê os valores
+como o aplicativo. A comparação com o app é feita por você. **Ainda não foi feita por este documento.** Enquanto
 não houver registro de validação com os seus dados, a tela **Configurações → Fonte de dados e sistema**
 mostra "ainda não validada".
 
@@ -165,7 +188,10 @@ contra um bucket real**. Veja `docs/RECUPERACAO_DESASTRES.md`.
   **Registrar**, registro manual e qualidade do registro.
 - **Mais:** Metabolismo, Composição corporal, Suplementação, Exames laboratoriais, Evolução (objetivos,
   comparação de períodos e experimentos), Recomendações (plano do dia, justificativas e histórico de
-  decisões), Relatórios, Conferência Garmin e Configurações.
+  decisões), Relatórios, Conferência com o app e Configurações.
+
+**O que a pulseira WHOOP não fornece:** estresse, Body Battery, VO2 máx., frequência cardíaca contínua, pressão
+arterial e ECG. Esses indicadores não contam como "ausentes hoje" no painel: o sistema não os cobra do WHOOP.
 
 **RIR** (repetições em reserva) é quantas repetições você ainda conseguiria fazer ao terminar a série.
 RIR 2 significa parar duas repetições antes da falha.

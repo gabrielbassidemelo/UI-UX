@@ -1,4 +1,33 @@
-# Pesquisa de integrações e compatibilidade com o Garmin CIRQA
+# Pesquisa de integrações e compatibilidade com a pulseira
+
+## WHOOP (adotado em 09/12/2026)
+Fonte: a especificação OpenAPI oficial publicada em developer.whoop.com, lida em 09/12/2026, conforme o
+docstring de `healthmon/whoop.py`. Esta seção não acrescenta informação de outras fontes.
+
+- **Autorização:** OAuth 2.0 (fluxo de código de autorização). Você cria um app no painel de desenvolvedores do
+  WHOOP; o servidor guarda o Client ID e o Client Secret em `secrets.env`; cada pessoa autoriza a própria conta
+  pelo painel. Escopos pedidos: `offline`, `read:recovery`, `read:cycles`, `read:sleep` e `read:workout`. Nome,
+  e-mail e medidas corporais do perfil **não** são pedidos.
+- **O que a API entrega:** ciclo fisiológico (Strain, energia em kJ, FC média e máxima, passos); recuperação
+  (pontuação, HRV RMSSD, FC de repouso, SpO2, temperatura da pele); sono (fases, desempenho, eficiência,
+  consistência, frequência respiratória); e treinos.
+- **O que a API NÃO entrega:** estresse, frequência cardíaca contínua, idade fisiológica (Healthspan), VO2 máx.,
+  pressão arterial e ECG.
+- **Limites publicados:** 100 requisições por minuto e 10.000 por dia. O uso típico do sistema é de algumas
+  dezenas por dia, com teto próprio de 2.000 por dia (`[whoop] max_requisicoes_dia`).
+- **Tokens:** ficam em `whoop_tokens.json` (permissão 600), fora do banco e, portanto, fora dos backups. Cada
+  renovação invalida o par anterior; por isso a gravação é atômica e protegida por trava.
+- **Registros:** nenhum token, segredo ou valor de saúde é escrito em log, segundo o docstring; os testes
+  automatizados verificam isso com dados sintéticos.
+
+**Não verificado** (não está no docstring, portanto não foi afirmado acima): o comportamento real da API com uma
+conta de verdade, a janela de dados que a API devolve e o tamanho das respostas. Isso depende da validação com a
+sua conta (`healthmon validar-whoop`).
+
+# Histórico: pesquisa sobre a Garmin (fases 1 e 2)
+
+> Esta parte é histórica. Descreve a escolha da Garmin como pulseira principal, antes da adoção do WHOOP em
+> 09/12/2026. A Garmin continua disponível como opção (`[fonte] dispositivo = "garmin"`).
 
 > **Atualização da fase 2 (26/11/2026):** a integração padrão passou a ser a **Garmin Connect Personal API
 > oficial**, usando a biblioteca `garmin-connect-personal-api-python` 1.1.0, publicada pela Garmin no PyPI

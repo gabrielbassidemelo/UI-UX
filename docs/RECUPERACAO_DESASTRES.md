@@ -10,6 +10,11 @@
 - Uma cópia do arquivo cifrado é enviada ao **Oracle Object Storage** por uma URL de PAR (Pre-Authenticated Request).
   Se a VM for perdida, o arquivo continua no bucket e pode ser aberto por você, em outra VM, com a chave.
 
+**Modo família (atualizado em 09/12/2026):** cada conta gera e envia os próprios backups. No bucket, os objetos
+de cada pessoa têm o prefixo `<usuário>/` (por exemplo, `<usuário>/healthmon-AAAAMMDD-HHMMSS.hmbk`). Por padrão,
+**todas as contas usam a chave de recuperação da casa**, a mesma da instalação. Uma pessoa pode gerar uma chave
+só dela (seção 1). Quem guarda a chave da casa abre os backups de todas as contas que a usam.
+
 Limites honestos dessa proteção:
 - Quem roubar o bucket ou a PAR só obtém arquivo cifrado.
 - Quem invadir a VM **já lê o banco em uso**; a chave pública que encontra lá não abre os backups antigos. Se a VM
@@ -33,7 +38,8 @@ Limites honestos dessa proteção:
 4. **Cópia externa** (`healthmon/offsite.py`): PUT do arquivo cifrado na PAR; depois baixa o objeto e compara o SHA-256
    com o local. O estado fica em `offsite_state.json` (último envio ok, último erro, falhas consecutivas).
    Falha de rede registra o erro e **nunca apaga** backup local. Nomes dos objetos: `healthmon-AAAAMMDD-HHMMSS.hmbk`
-   (data/hora no nome, um objeto por backup).
+   (data/hora no nome, um objeto por backup). Em modo família, o nome do objeto ganha o prefixo `<usuário>/`, e a
+   listagem e a restauração só enxergam o prefixo da própria conta.
 
 ## O que foi testado (e o que NÃO foi)
 
@@ -57,10 +63,20 @@ Os nomes dos menus podem variar um pouco; use o navegador em modo "Versão para 
 
 ### 1. Gerar o par de chaves (uma vez)
 
-Feito pelo `deploy/oracle/configurar.sh` (etapa 4), que roda `healthmon chaves-recuperacao` num contêiner sem
-registro de saída. A chave `HMRK-...` aparece uma vez; guarde-a no app Senhas e em papel. Em seguida o comando
-pede que você **cole a chave de volta** para provar que foi guardada; só então ela passa a valer. Logo depois o
-script cria um backup do banco vazio, envia ao bucket e pede a chave mais uma vez para abrir esse backup.
+Feito pelo `deploy/oracle/configurar.sh` (etapa 5, depois da conferência do bucket), que roda
+`healthmon chaves-recuperacao` num contêiner sem registro de saída. A chave `HMRK-...` aparece uma vez; guarde-a no
+app Senhas e em papel. Em seguida o comando pede que você **cole a chave de volta** para provar que foi guardada;
+só então ela passa a valer. Logo depois o script cria um backup do banco vazio da conta do administrador, envia ao
+bucket e pede a chave mais uma vez para abrir esse backup. Essa chave é **da casa**: vale para todas as contas.
+
+**Chave própria de uma pessoa (opcional):**
+```bash
+docker run --rm -it --log-driver none -v "$PWD/data:/data" healthmon:local healthmon --pessoa <usuário> chaves-recuperacao --forcar
+```
+Pelo código lido, o `--forcar` é necessário aqui: sem ele, o comando enxerga a chave da casa como existente e
+recusa. A chave pública é gravada na pasta da pessoa (`data/pessoas/<usuário>/`), e os backups novos dela passam a
+usar essa chave. Os backups antigos continuam exigindo a chave que os criou. Este caminho não foi testado pela
+linha de comando; a regra de gravação está coberta por teste automatizado com dados sintéticos.
 
 ### 2. Criar o bucket
 
@@ -109,18 +125,25 @@ banco vazio. O script detecta esse caso e para. Use o modo de recuperação:
    ```bash
    ./deploy/oracle/configurar.sh --recuperar
    ```
-   O script pede a senha nova do painel e a URL do bucket, lista os backups do bucket (o mais recente primeiro) e
-   deixa você escolher. Depois de digitar a chave de recuperação, ele mostra **quando o backup foi criado e quantos
-   dias de dados contém** e só restaura se você digitar `RESTAURAR`. Um backup vazio ou com data incompatível com o
-   nome é sinalizado. A chave pública é regravada a partir da sua chave: os backups seguintes continuam abrindo com ela.
-4. O script segue para a autorização, pede a chave da Garmin (ela **não** faz parte do backup) e inicia o serviço.
-5. Importe os dias posteriores ao backup: `docker compose run --rm healthmon healthmon historico --dias 7`.
-6. Confira no painel os últimos dias, perfil, exames e treinos.
+   O script pede a senha nova do painel do administrador e a URL do bucket, lista os backups do bucket (o mais
+   recente primeiro) e deixa você escolher. Depois de digitar a chave de recuperação, ele mostra **quando o backup foi
+   criado e quantos dias de dados contém** e só restaura se você digitar `RESTAURAR`. Um backup vazio ou com data
+   incompatível com o nome é sinalizado. A chave pública é regravada a partir da sua chave: os backups seguintes
+   continuam abrindo com ela.
+   **Modo família:** a restauração é conta por conta. Primeiro a do administrador; depois o script pergunta se há
+   outra pessoa a restaurar e pede o usuário dela, que deve ser **o mesmo de antes** (se não houver backup com esse
+   prefixo no bucket, a restauração não encontra nada e o roteiro para). A chave de recuperação é pedida em cada
+   restauração.
+4. O script segue para a autorização e pede o Client ID e o Client Secret do WHOOP (eles **não** fazem parte do
+   backup) e inicia o serviço. Os tokens do WHOOP também não fazem parte do backup: cada pessoa reconecta a própria
+   pulseira pelo painel (**Mais → Configurações → Fonte de dados e sistema → Conectar WHOOP**).
+5. Importe os dias posteriores ao backup, conta por conta: `docker compose run --rm healthmon healthmon --pessoa <usuário> historico --dias 7`.
+6. Confira no painel os últimos dias, perfil, exames e treinos de cada conta.
 
 Para restaurar sobre um servidor que continua de pé (banco corrompido): `docker compose stop healthmon`, depois
-`docker run --rm -it --log-driver none -v "$PWD/data:/data" healthmon:local healthmon restaurar` e
-`docker compose up -d`. A restauração é recusada com o serviço em execução, e o banco anterior fica preservado
-como `healthmon.antes-restauracao-<data>.db`.
+`docker run --rm -it --log-driver none -v "$PWD/data:/data" healthmon:local healthmon --pessoa <usuário> restaurar` e
+`docker compose up -d`. Em modo família, o `--pessoa` é obrigatório. A restauração é recusada com o serviço em
+execução, e o banco anterior fica preservado na pasta da conta como `healthmon.antes-restauracao-<data>.db`.
 
 Para **ensaiar** sem tocar no banco em uso:
 ```bash
@@ -129,10 +152,15 @@ docker run --rm -it --log-driver none --tmpfs /tmp -v "$PWD/data:/data" -v "$PWD
 Baixa o backup mais recente, pede a chave com a tela oculta, restaura em diretório temporário, mostra as contagens e
 apaga. Faça uma vez após configurar e a cada trimestre. O ensaio mais forte é o da lista acima, numa VM descartável.
 
+**Modo família: este ensaio rápido não serve como prova.** Pelo código lido (não executado), o script usa a
+configuração compartilhada, sem o prefixo `<usuário>/`, e não encontra os backups das contas. Até ser corrigido e
+testado, ensaie as contas da família com `--recuperar` numa VM nova e descartável.
+
 ## RPO de 24 horas e o que o invalida
 
 Backup diário significa perda máxima de **até 24 h** de dados gravados no servidor (ex.: refeições, check-ins,
-pesos lançados depois do último backup). Os dados que vêm da Garmin podem ser ressincronizados.
+pesos lançados depois do último backup). Os dados que vêm do WHOOP podem ser reimportados com `historico`, no
+período que a API devolver (o código não define essa janela).
 O RPO deixa de valer quando:
 
 - o job de backup ou o envio estão falhando (`offsite.status()['alerta']`, falhas consecutivas, envio com mais de 36 h);
