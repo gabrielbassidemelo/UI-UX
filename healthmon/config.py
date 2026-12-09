@@ -86,6 +86,7 @@ class Config:
     home: Path
     data: dict[str, Any]
     secrets: dict[str, str] = field(default_factory=dict, repr=False)   # nunca em repr/log
+    shared_home: Path | None = None     # modo família: pasta com o que é compartilhado (esta config é de UMA pessoa)
 
     # --- atalhos -----------------------------------------------------
     def get(self, section: str, key: str, default: Any = None) -> Any:
@@ -100,6 +101,8 @@ class Config:
 
     @property
     def db_path(self) -> Path:
+        if self.shared_home is not None:                     # banco da pessoa: nunca redirecionável por variável de ambiente
+            return self.home / "healthmon.db"
         return Path(os.environ.get("HEALTHMON_DB", self.home / "healthmon.db"))
 
     @property

@@ -84,16 +84,26 @@ class LoginThrottle:
     GLOBAL de propósito (o app tem um único usuário). `attempt()` reserva a tentativa ANTES de
     verificar a senha e serializa a verificação, o que impede disparar tentativas em paralelo."""
 
-    def attempt(self, verify) -> bool | None:
-        """Retorna None se bloqueado; senão o resultado de verify() (True/False)."""
+    def attempt(self, verify, key: str = "global", global_cap: int | None = None) -> bool | None:
+        """Retorna None se bloqueado; senão o resultado de verify() (True/False).
+        Modo família: `key` é o usuário (errar a própria senha não bloqueia os outros) e `global_cap` limita o
+        total de tentativas erradas de todos, contra quem testa vários nomes."""
         with self.verify_lock:
-            if self.blocked("global"):
+            if self.blocked(key) or (global_cap is not None and self.count("*") >= global_cap):
                 return None
-            self.fail("global")                 # reserva
+            self.fail(key)                      # reserva
             ok = bool(verify())
             if ok:
-                self.reset("global")
+                self.reset(key)
+            elif global_cap is not None:
+                self.fail("*")
             return ok
+
+    def count(self, ip: str) -> int:
+        with self.lock:
+            now = time.time()
+            self.fails[ip] = [t for t in self.fails.get(ip, []) if now - t < self.window]
+            return len(self.fails[ip])
 
     def __init__(self, max_fail: int = 5, window_s: int = 900):
         self.max_fail, self.window = max_fail, window_s

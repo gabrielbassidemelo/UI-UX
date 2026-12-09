@@ -14,10 +14,12 @@
 <body>
 <main class="login">
   <h1>Saúde e Recuperação</h1>
-  <p class="muted">Acesso protegido. Seus dados ficam no seu computador.</p>
+  <p class="muted">Acesso protegido. Cada pessoa vê apenas os próprios dados.</p>
   <form id="f">
-    <label for="senha" class="small muted">Senha do dashboard</label>
-    <input id="senha" type="password" autocomplete="current-password" required autofocus>
+    <div id="u-wrap" hidden><label for="usuario" class="small muted">Usuário</label>
+    <input id="usuario" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"></div>
+    <label for="senha" class="small muted">Senha</label>
+    <input id="senha" type="password" autocomplete="current-password" required>
     <button type="submit">Entrar</button>
     <p id="err" class="err" role="alert"></p>
   </form>

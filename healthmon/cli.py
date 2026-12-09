@@ -33,6 +33,7 @@ def _setup_logging(cfg, verbose: bool) -> None:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="healthmon", description="Monitoramento pessoal de saúde (WHOOP ou Garmin) — privado.")
     ap.add_argument("-v", "--verbose", action="store_true")
+    ap.add_argument("--pessoa", help="modo família: identificador da pessoa (ou 'todas') a que o comando se aplica")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("init", help="cria $HEALTHMON_HOME com config.toml e secrets.env")
     lg = sub.add_parser("login", help="login único no Garmin Connect (senha não é armazenada)")
@@ -75,6 +76,13 @@ def main(argv: list[str] | None = None) -> int:
     ia = sub.add_parser("ia-nuvem", help="consentimento para IA em nuvem")
     ia.add_argument("acao", choices=["previa", "consentir", "revogar", "status"])
     sub.add_parser("testar-notificacao", help="envia mensagem de teste pelos canais configurados")
+    pa = sub.add_parser("pessoa-adicionar", help="modo família: cria a conta de uma pessoa (pede a senha dela)")
+    pa.add_argument("id"); pa.add_argument("nome")
+    sub.add_parser("pessoas", help="modo família: lista as contas")
+    ps = sub.add_parser("pessoa-senha", help="modo família: redefine a senha de uma pessoa")
+    ps.add_argument("id")
+    pr = sub.add_parser("pessoa-remover", help="modo família: apaga a conta e TODOS os dados de uma pessoa neste servidor")
+    pr.add_argument("id")
     sub.add_parser("whoop", help="estado da conexão com o WHOOP e o endereço de retorno a cadastrar no app do WHOOP")
     sub.add_parser("validar-whoop", help="valida a API do WHOOP: token, renovação, estrutura, unidades, fuso, histórico (sem valores)")
     sub.add_parser("desconectar-whoop", help="revoga o acesso no WHOOP e apaga os tokens do servidor")
@@ -108,7 +116,92 @@ def main(argv: list[str] | None = None) -> int:
     cfg = load_config()
     _setup_logging(cfg, args.verbose)
     from .db import Database
-    db = Database(cfg.db_path)
+    from . import people as ppl
+    root = cfg
+    fam = ppl.People(root)
+
+    def ask_password(prompt: str) -> str | None:
+        p1 = getpass.getpass(prompt)
+        if p1 != getpass.getpass("Repita: "):
+            print("As senhas não conferem.")
+            return None
+        return p1
+
+    if args.cmd == "pessoa-adicionar":
+        from .auth import set_password
+        try:
+            p = fam.add(args.id, args.nome)
+        except ValueError as e:
+            print(e)
+            return 1
+        pw = ask_password(f"Senha de {p.nome} para o painel (mín. 10 caracteres; a própria pessoa deve digitar): ")
+        try:
+            if pw is None:
+                raise ValueError("senha não confirmada")
+            set_password(p.cfg, pw)
+        except ValueError as e:
+            fam.remove(p.pid)
+            print(f"Conta não criada: {e}")
+            return 1
+        print(f"Conta criada: usuário '{p.pid}' ({p.nome}). Reinicie o serviço para ativar as tarefas automáticas dela\n"
+              "(docker compose restart healthmon). Depois ela entra no painel, responde o perfil e conecta a própria pulseira.")
+        return 0
+    if args.cmd == "pessoas":
+        from . import whoop as _w
+        for p in fam.all():
+            print(f"  {p.pid:24s} {p.nome:30s} pulseira: {'conectada' if _w.connected(p.cfg) else 'não conectada'}")
+        if not fam.ids():
+            print("Nenhuma conta de pessoa (modo de um usuário só).")
+        return 0
+    if args.cmd == "pessoa-senha":
+        from .auth import set_password
+        p = fam.get(args.id)
+        if p is None:
+            print("Pessoa não encontrada.")
+            return 1
+        pw = ask_password(f"Nova senha de {p.nome}: ")
+        try:
+            if pw is None:
+                raise ValueError("senha não confirmada")
+            set_password(p.cfg, pw)
+        except ValueError as e:
+            print(e)
+            return 1
+        print("Senha trocada; as sessões abertas dessa pessoa foram encerradas.")
+        return 0
+    if args.cmd == "pessoa-remover":
+        p = fam.get(args.id)
+        if p is None:
+            print("Pessoa não encontrada.")
+            return 1
+        if input(f"Isto apaga TODOS os dados de {p.nome} neste servidor, sem volta. Digite APAGAR {p.pid}: ").strip() != f"APAGAR {p.pid}":
+            print("Nada foi apagado.")
+            return 1
+        from . import whoop as _w
+        _w.disconnect(p.cfg)
+        fam.remove(p.pid)
+        print("Conta e dados apagados. As cópias no bucket e no iPhone da pessoa não são alcançadas por este comando.")
+        return 0
+
+    SHARED = {"dashboard", "executar", "definir-segredo", "definir-config", "kb", "chaves-recuperacao"}
+    if ppl.enabled(root) and args.cmd not in SHARED:
+        import os
+        who = args.pessoa or os.environ.get("HEALTHMON_PESSOA")
+        if who == "todas":
+            rc = 0
+            base = [a for a in (argv if argv is not None else sys.argv[1:]) if a not in ("--pessoa", "todas")]
+            for pid in fam.ids():
+                print(f"== {pid} ==")
+                rc = main(["--pessoa", pid] + base) or rc
+            return rc
+        p = fam.get(who)
+        if p is None:
+            print("Modo família: informe a pessoa com --pessoa ID (ou --pessoa todas). Contas: " + (", ".join(fam.ids()) or "nenhuma"))
+            return 1
+        cfg = p.cfg
+    elif args.pessoa and args.cmd == "chaves-recuperacao" and fam.get(args.pessoa):
+        cfg = fam.get(args.pessoa).cfg                        # chave de recuperação própria (opcional)
+    db = Database(cfg.db_path) if not (ppl.enabled(root) and args.cmd in SHARED) else None
 
     if args.cmd == "login":
         if cfg.get("garmin", "fonte", "oficial") != "nao_oficial":
@@ -208,18 +301,24 @@ def main(argv: list[str] | None = None) -> int:
         port = getattr(args, "porta", None) or int(cfg.get("dashboard", "porta", 8765))
         sync_fn = None
         sched = None
+        family = ppl.enabled(root)
         if args.cmd == "executar":
             from apscheduler.schedulers.background import BackgroundScheduler
             from .service import Service
-            sched = BackgroundScheduler(timezone=cfg.tz)
-            service = Service(cfg, db, scheduler=sched)
-            service.schedule(sched)
-            sched.start()
-            sync_fn = service.sync
             import threading
-            threading.Thread(target=service.catch_up, daemon=True).start()
-            logging.info("Agendador iniciado: %s", ", ".join(j.id for j in sched.get_jobs()))
-        app = create_app(cfg, db, sync_fn)
+            sched = BackgroundScheduler(timezone=cfg.tz)
+            if family:
+                services = {p.pid: Service(p.cfg, p.db, scheduler=sched, tag=p.pid) for p in fam.all()}
+                sync_fn = lambda: services[ppl.current().pid].sync()      # noqa: E731 — a pessoa da sessão
+            else:
+                services = {"": Service(cfg, db, scheduler=sched)}
+                sync_fn = services[""].sync
+            for svc in services.values():
+                svc.schedule(sched)
+                threading.Thread(target=svc.catch_up, daemon=True).start()
+            sched.start()
+            logging.info("Agendador iniciado: %s tarefas para %s conta(s)", len(sched.get_jobs()), len(services))
+        app = create_app(root, people=fam, sync_fn=sync_fn) if family else create_app(cfg, db, sync_fn)
         beat = cfg.home / "servico.ativo"
         if sched:
             beat.touch()

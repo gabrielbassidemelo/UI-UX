@@ -71,8 +71,27 @@ class _TooLarge(Exception):
     pass
 
 
-def create_app(cfg: Config, db: Database, sync_fn: Callable[[], Any] | None = None) -> FastAPI:
+# Hash de uma senha aleatória descartada: usado para gastar o mesmo tempo quando o usuário não existe.
+DUMMY_HASH = auth.hash_password(__import__("secrets").token_urlsafe(24))
+
+
+def create_app(cfg: Config, db: Database | None = None, sync_fn: Callable[[], Any] | None = None,
+               people: Any = None) -> FastAPI:
+    """Modo de uma pessoa: create_app(cfg, db). Modo família: create_app(cfg_compartilhada, people=People(...)):
+    `cfg` e `db` passam a ser proxies que apontam para a pessoa da sessão em cada requisição (healthmon.people)."""
+    from .. import people as ppl
+    if people is not None:
+        cfg, db = ppl.proxies(cfg)
     app = FastAPI(title="healthmon", docs_url=None, redoc_url=None, openapi_url=None)
+
+    def session_token(request: Request) -> tuple[Any, str | None]:
+        """(pessoa, token). No modo família o cookie é '<id>.<token>'; id desconhecido não liga ninguém."""
+        raw = request.cookies.get(COOKIE)
+        if people is None:
+            return None, raw
+        pid, _, tok = (raw or "").partition(".")
+        person = people.get(pid)
+        return person, (tok if person else None)
     throttle = auth.LoginThrottle()
     https = bool(cfg.get("dashboard", "https", False))
     session_days = int(cfg.get("dashboard", "sessao_dias", 30))
@@ -82,10 +101,15 @@ def create_app(cfg: Config, db: Database, sync_fn: Callable[[], Any] | None = No
     async def guard(request: Request, call_next):
         path = request.url.path
         public = path in PUBLIC or path.startswith("/static/")
-        if not public and not auth.valid_session(db, request.cookies.get(COOKIE)):
+        person, tok = session_token(request)
+        # A pessoa só é ligada à requisição depois de a sessão ser validada NO BANCO DELA.
+        authed = bool(tok) and (people is None or person is not None) and \
+            auth.valid_session(person.db if person is not None else db, tok)
+        if not public and not authed:
             if path.startswith("/api/"):
                 return JSONResponse({"erro": "não autenticado"}, status_code=401)
             return RedirectResponse("/login", status_code=303)
+        bound = ppl.bind(person if authed else None) if people is not None else None
         if request.method not in ("GET", "HEAD") and request.headers.get("x-hm") != "1":
             return JSONResponse({"erro": "requisição recusada"}, status_code=403)
         try:
@@ -93,7 +117,11 @@ def create_app(cfg: Config, db: Database, sync_fn: Callable[[], Any] | None = No
                 return JSONResponse({"erro": "corpo da requisição grande demais"}, status_code=413)
         except ValueError:
             return JSONResponse({"erro": "content-length inválido"}, status_code=400)
-        resp = await call_next(request)
+        try:
+            resp = await call_next(request)
+        finally:
+            if bound is not None:
+                ppl.unbind(bound)
         resp.headers["Content-Security-Policy"] = (
             "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
             "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
@@ -121,9 +149,19 @@ def create_app(cfg: Config, db: Database, sync_fn: Callable[[], Any] | None = No
         from .. import whoop
         from ..garmin import AuthRequired
         ok, msg = False, "O WHOOP não autorizou a conexão."
-        if not error:
+        wcfg, wdb = (cfg, db) if people is None else (None, None)
+        if people is not None:                               # chega sem cookie: a pessoa é achada pelo `state` que ela criou
+            import secrets as _sec
+            for p in people.all():
+                saved = (p.db.get_json("whoop_oauth_state", {}) or {}).get("state")
+                if saved and state and _sec.compare_digest(str(saved), state[:200]):
+                    wcfg, wdb = p.cfg, p.db
+                    break
+        if wcfg is None:
+            msg = "Pedido de conexão inválido ou expirado. Comece de novo pelo painel."
+        elif not error:
             try:
-                whoop.finish_authorization(cfg, db, code[:2000], state[:200])
+                whoop.finish_authorization(wcfg, wdb, code[:2000], state[:200])
                 ok, msg = True, "WHOOP conectado. Os dados começam a chegar na próxima sincronização."
             except AuthRequired as e:
                 msg = str(e)
@@ -149,31 +187,44 @@ def create_app(cfg: Config, db: Database, sync_fn: Callable[[], Any] | None = No
 
     @app.get("/healthz")
     def healthz():
-        return {"ok": True}
+        return {"ok": True, "familia": people is not None}
 
     # --------------------------------------------------------------- auth
     @app.post("/api/login")
     def login(request: Request, response: Response, payload: Any = Body(default=None)):
         # Função síncrona de propósito: roda fora do laço de eventos, então o scrypt não trava o servidor.
-        stored = auth.stored_hash(cfg)
-        if not stored:
-            raise HTTPException(503, "Senha do dashboard não definida. Rode `healthmon senha-dashboard`.")
         pw = str(payload.get("senha", "")) if isinstance(payload, dict) else ""
         if len(pw) > 256:
             raise HTTPException(400, "Senha inválida.")
-        ok = throttle.attempt(lambda: auth.verify_password(pw, stored))
-        if ok is None:
-            raise HTTPException(429, "Muitas tentativas. Aguarde 15 minutos.")
-        if not ok:
-            raise HTTPException(401, "Senha incorreta.")
-        token = auth.create_session(db, session_days, request.headers.get("user-agent", ""))
+        if people is not None:
+            user = str(payload.get("usuario", "")).strip().lower()[:40] if isinstance(payload, dict) else ""
+            person = people.get(user)
+            stored = auth.stored_hash(person.cfg) if person else None
+            # Usuário inexistente ou sem senha: mesma demora e mesma mensagem de uma senha errada (não revela quem existe).
+            ok = throttle.attempt(lambda: auth.verify_password(pw, stored or DUMMY_HASH) and bool(stored),
+                                  key="u:" + (user if person else "?"), global_cap=30)
+            if ok is None:
+                raise HTTPException(429, "Muitas tentativas. Aguarde 15 minutos.")
+            if not ok:
+                raise HTTPException(401, "Usuário ou senha incorretos.")
+            token = person.pid + "." + auth.create_session(person.db, session_days, request.headers.get("user-agent", ""))
+        else:
+            stored = auth.stored_hash(cfg)
+            if not stored:
+                raise HTTPException(503, "Senha do dashboard não definida. Rode `healthmon senha-dashboard`.")
+            ok = throttle.attempt(lambda: auth.verify_password(pw, stored))
+            if ok is None:
+                raise HTTPException(429, "Muitas tentativas. Aguarde 15 minutos.")
+            if not ok:
+                raise HTTPException(401, "Senha incorreta.")
+            token = auth.create_session(db, session_days, request.headers.get("user-agent", ""))
         response.set_cookie(COOKIE, token, max_age=session_days * 86400, httponly=True,
                             samesite="strict", secure=https, path="/")
         return {"ok": True}
 
     @app.post("/api/logout")
     def logout(request: Request, response: Response):
-        auth.end_session(db, request.cookies.get(COOKIE))
+        auth.end_session(db, session_token(request)[1])
         response.delete_cookie(COOKIE, path="/")
         return {"ok": True}
 
@@ -196,6 +247,7 @@ def create_app(cfg: Config, db: Database, sync_fn: Callable[[], Any] | None = No
             "app": __import__("healthmon.sources", fromlist=["info"]).info(cfg)["app"],
             "nao_fornece": sorted(__import__("healthmon.sources", fromlist=["info"]).info(cfg)["nao_fornece"]),
             "demo": db.get_setting("data_source") == "demo", "aviso": AVISO,
+            "pessoa": (ppl.current().nome if ppl.current() else None),
         }
 
     @app.get("/api/overview")

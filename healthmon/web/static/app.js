@@ -601,6 +601,8 @@
         ${loc.erro ? `<p class="notice">${esc(loc.erro)}</p>` : ""}
         ${loc.existe ? `<a class="secondary tap" id="bk-dl" href="/api/backup/baixar" download>Baixar backup cifrado</a>` : ""}
         <p class="small muted">Guarde uma cópia no app Arquivos/iCloud uma vez por semana. Ela só abre com a sua chave de recuperação.</p></div>
+      ${META.pessoa ? `<h2>Conta</h2><div class="card"><div class="row"><span>Você entrou como</span><span class="r"><strong>${esc(META.pessoa)}</strong></span></div>
+        <p class="small muted">Cada pessoa da casa tem banco, senha, pulseira e backups separados. Quem administra o servidor tem acesso técnico aos arquivos de todos.</p></div>` : ""}
       <h2>Fonte de dados e sistema</h2><div class="card">
         <div class="row"><span>Pulseira</span><span class="r">${esc(s.dispositivo_nome)} · API oficial</span></div>
         ${s.whoop ? `<div class="row"><span>Conexão com o WHOOP</span><span class="r">${s.whoop.conectado && !s.whoop.reconectar ? chip("ok", "conectado") : chip("media", s.whoop.reconectar ? "reconectar" : "não conectado")}</span></div>

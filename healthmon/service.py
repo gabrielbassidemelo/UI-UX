@@ -59,8 +59,9 @@ def tracked(name: str):
 
 
 class Service:
-    def __init__(self, cfg: Config, db: Database, source: GarminSource | None = None, scheduler=None):
+    def __init__(self, cfg: Config, db: Database, source: GarminSource | None = None, scheduler=None, tag: str = ""):
         self.cfg, self.db = cfg, db
+        self.tag = tag                      # modo família: identificador da pessoa, para separar as tarefas no agendador
         self._source = source
         self.scheduler = scheduler
         self._lock = threading.Lock()
@@ -119,7 +120,7 @@ class Service:
             if self.scheduler is not None:
                 self.scheduler.add_job(self.job_daily, "date",
                                        run_date=datetime.now(self.cfg.tz) + timedelta(minutes=delay),
-                                       kwargs={"attempt": attempt + 1}, id=f"daily-retry-{attempt + 1}",
+                                       kwargs={"attempt": attempt + 1}, id=self._jid(f"daily-retry-{attempt + 1}"),
                                        replace_existing=True)
                 return "retentativa"
         rep = reports.daily(self.cfg, self.db, today, sync_failed=res["status"] == "erro")
@@ -260,6 +261,9 @@ class Service:
         return done
 
     # ----------------------------------------------------------- agenda
+    def _jid(self, name: str) -> str:
+        return f"{name}:{self.tag}" if self.tag else name
+
     def schedule(self, scheduler) -> None:
         self.scheduler = scheduler
         tz = self.cfg.tz
@@ -271,26 +275,26 @@ class Service:
 
         interval = int(g("coleta", "intervalo_min", 120))
         hours = ",".join(str(h) for h in range(5, 24, max(1, interval // 60)))
-        scheduler.add_job(self.job_sync, "cron", hour=hours, minute=40, timezone=tz, id="sync",
+        scheduler.add_job(self.job_sync, "cron", hour=hours, minute=40, timezone=tz, id=self._jid("sync"),
                           max_instances=1, coalesce=True, misfire_grace_time=1800)
         h, m = hm(g("relatorios", "diario", "08:00"))
-        scheduler.add_job(self.job_daily, "cron", hour=h, minute=m, timezone=tz, id="daily",
+        scheduler.add_job(self.job_daily, "cron", hour=h, minute=m, timezone=tz, id=self._jid("daily"),
                           misfire_grace_time=3 * 3600, coalesce=True)
         h, m = hm(g("relatorios", "noturno", "22:00"))
-        scheduler.add_job(self.job_nightly, "cron", hour=h, minute=m, timezone=tz, id="nightly",
+        scheduler.add_job(self.job_nightly, "cron", hour=h, minute=m, timezone=tz, id=self._jid("nightly"),
                           misfire_grace_time=2 * 3600, coalesce=True)
         h, m = hm(g("relatorios", "semanal_hora", "19:00"))
         scheduler.add_job(self.job_weekly, "cron", day_of_week=g("relatorios", "semanal_dia", "sun"),
-                          hour=h, minute=m, timezone=tz, id="weekly", misfire_grace_time=12 * 3600, coalesce=True)
+                          hour=h, minute=m, timezone=tz, id=self._jid("weekly"), misfire_grace_time=12 * 3600, coalesce=True)
         h, m = hm(g("relatorios", "mensal_hora", "09:00"))
         scheduler.add_job(self.job_monthly, "cron", day=int(g("relatorios", "mensal_dia", 1)), hour=h,
-                          minute=m, timezone=tz, id="monthly", misfire_grace_time=24 * 3600, coalesce=True)
+                          minute=m, timezone=tz, id=self._jid("monthly"), misfire_grace_time=24 * 3600, coalesce=True)
         h, m = hm(g("backup", "hora", "03:30"))
-        scheduler.add_job(self.job_backup, "cron", hour=h, minute=m, timezone=tz, id="backup",
+        scheduler.add_job(self.job_backup, "cron", hour=h, minute=m, timezone=tz, id=self._jid("backup"),
                           misfire_grace_time=6 * 3600, coalesce=True)
-        scheduler.add_job(self.job_offsite_retry, "cron", hour="9,15,21", minute=20, timezone=tz, id="offsite-retry",
+        scheduler.add_job(self.job_offsite_retry, "cron", hour="9,15,21", minute=20, timezone=tz, id=self._jid("offsite-retry"),
                           misfire_grace_time=3 * 3600, coalesce=True)
-        scheduler.add_job(self.job_retention, "cron", day_of_week="mon", hour=4, minute=10, timezone=tz, id="retention",
+        scheduler.add_job(self.job_retention, "cron", day_of_week="mon", hour=4, minute=10, timezone=tz, id=self._jid("retention"),
                           misfire_grace_time=24 * 3600, coalesce=True)
         scheduler.add_job(lambda: notify.dispatch_alerts(self.cfg, self.db), "cron", minute="*/30",
-                          timezone=tz, id="dispatch", coalesce=True)
+                          timezone=tz, id=self._jid("dispatch"), coalesce=True)

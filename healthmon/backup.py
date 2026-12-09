@@ -69,8 +69,16 @@ def _parse_private(text: str) -> X25519PrivateKey:
     return X25519PrivateKey.from_private_bytes(raw[:32])
 
 
+def _key_home(cfg: Config) -> Path:
+    """Modo família: sem chave própria, a pessoa usa a chave de recuperação compartilhada (a de quem administra)."""
+    shared = getattr(cfg, "shared_home", None)
+    if shared is not None and not (cfg.home / PUBKEY_FILE).exists() and not (cfg.home / "recovery_fingerprint").exists():
+        return shared
+    return cfg.home
+
+
 def public_key_path(cfg: Config) -> Path:
-    return cfg.home / PUBKEY_FILE
+    return _key_home(cfg) / PUBKEY_FILE
 
 
 def fingerprint(public_raw: bytes) -> str:
@@ -83,7 +91,7 @@ def public_from_private(private_text: str) -> str:
 
 
 def pin_path(cfg: Config) -> Path:
-    return cfg.home / "recovery_fingerprint"
+    return _key_home(cfg) / "recovery_fingerprint"
 
 
 def expected_fingerprint(cfg: Config) -> str | None:
@@ -99,12 +107,12 @@ def service_active(cfg: Config, max_age: float = 150.0) -> bool:
 
 
 def save_public_key(cfg: Config, public: str) -> Path:
-    p = public_key_path(cfg)
+    p = cfg.home / PUBKEY_FILE                               # sempre na pasta de quem grava (nunca sobre a chave compartilhada)
     raw = base64.urlsafe_b64decode(public.strip())
     if len(raw) != 32:
         raise BackupError("Chave pública inválida")
     write_private_file(p, public.strip() + "\n")
-    write_private_file(pin_path(cfg), fingerprint(raw) + "\n")   # a partir daqui o formato antigo é recusado
+    write_private_file(cfg.home / "recovery_fingerprint", fingerprint(raw) + "\n")   # a partir daqui o formato antigo é recusado
     return p
 
 
