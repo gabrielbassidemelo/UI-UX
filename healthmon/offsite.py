@@ -1,4 +1,9 @@
-"""Cópia externa dos backups (já cifrados, HMBK2) para o Oracle Object Storage via PAR de bucket.
+"""Cópia externa dos backups (já cifrados, HMBK2). Dois destinos:
+
+- Google Cloud Storage: `[backup] offsite_bucket = "nome"`. A VM se autentica pelo servidor de metadados do
+  Google (conta de serviço da própria VM, com escopo de leitura e gravação no Storage). Não existe segredo
+  guardado: o token é temporário, fica só em memória e nunca vai para log, exceção ou estado.
+- Oracle Object Storage via PAR de bucket (segredo OCI_PAR_URL), descrito abaixo.
 
 A URL da PAR é uma CREDENCIAL: fica só no segredo OCI_PAR_URL, nunca em log, exceção, estado ou commit.
 Somente HTTPS e host terminado em ".oraclecloud.com". Uma PAR NÃO pode excluir objetos (documentação
@@ -77,8 +82,49 @@ def _base_url(cfg: Config, par_url: str | None, inseguro: bool) -> str:
     return f"{parts.scheme}://{parts.netloc}{path}"
 
 
+# --- Google Cloud Storage --------------------------------------------------------------
+GCS_API = "https://storage.googleapis.com"
+GCS_METADATA = "http://169.254.169.254/computeMetadata/v1/instance/service-accounts/default/token"
+BUCKET_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$")
+_gcs_token: dict = {}
+
+
+def gcs_bucket(cfg: Config) -> str:
+    b = str(cfg.get("backup", "offsite_bucket", "") or "").strip()
+    if b and not BUCKET_RE.match(b):
+        raise OffsiteError("offsite_bucket inválido: use o nome do bucket (letras minúsculas, números, - _ .)")
+    return b
+
+
+def _gcs_headers() -> dict:
+    """Token temporário da conta de serviço da VM. Só existe dentro do Google Cloud."""
+    if _gcs_token.get("exp", 0) - 60 > time.time():
+        return {"Authorization": "Bearer " + _gcs_token["tok"]}
+    try:
+        r = requests.get(GCS_METADATA, headers={"Metadata-Flavor": "Google"}, timeout=5)
+        r.raise_for_status()
+        doc = r.json()
+        _gcs_token.update(tok=str(doc["access_token"]), exp=time.time() + float(doc.get("expires_in", 300)))
+    except Exception:  # noqa: BLE001 — nada da resposta vai para a mensagem
+        raise OffsiteError("não consegui obter a credencial da VM no Google Cloud (o serviço precisa rodar em uma "
+                           "VM do Google com acesso de leitura e gravação ao Storage)") from None
+    return {"Authorization": "Bearer " + _gcs_token["tok"]}
+
+
+def _gcs(method: str, url: str, *, tentativas: int, espera_base: float, **kw) -> requests.Response:
+    try:
+        return _request(method, url, tentativas=tentativas, espera_base=espera_base, headers={**_gcs_headers(), **kw.pop("headers", {})}, **kw)
+    except OffsiteError as e:
+        if "HTTP 403" in str(e) or "HTTP 401" in str(e):
+            raise OffsiteError("o Google recusou o acesso ao bucket (HTTP 403): na VM, em Access scopes, o Storage precisa "
+                               "estar como Read Write; confira também o nome do bucket") from None
+        if "HTTP 404" in str(e):
+            raise OffsiteError("bucket ou arquivo não encontrado (HTTP 404): confira o nome do bucket") from None
+        raise
+
+
 def configured(cfg: Config) -> bool:
-    return bool(cfg.secret("OCI_PAR_URL"))
+    return bool(cfg.secret("OCI_PAR_URL") or str(cfg.get("backup", "offsite_bucket", "") or "").strip())
 
 
 def _prefix(cfg: Config) -> str:
@@ -131,9 +177,14 @@ def _sha256_file(path: Path) -> str:
 def upload(cfg: Config, path: Path, *, par_url: str | None = None, tentativas: int = 4,
            espera_base: float = 2.0, _inseguro_para_testes: bool = False) -> str:
     """PUT do arquivo cifrado. Devolve o nome do objeto remoto (nome do arquivo, com data/hora)."""
-    base = _base_url(cfg, par_url, _inseguro_para_testes)
     path = Path(path)
     name = _prefix(cfg) + path.name
+    if not par_url and gcs_bucket(cfg):
+        with open(path, "rb") as f:
+            _gcs("POST", f"{GCS_API}/upload/storage/v1/b/{gcs_bucket(cfg)}/o", params={"uploadType": "media", "name": name},
+                 data=f, tentativas=tentativas, espera_base=espera_base, headers={"Content-Type": "application/octet-stream"}).close()
+        return name
+    base = _base_url(cfg, par_url, _inseguro_para_testes)
     with open(path, "rb") as f:
         _request("PUT", base + quote(name), data=f, tentativas=tentativas, espera_base=espera_base,
                  headers={"Content-Type": "application/octet-stream"}).close()
@@ -155,8 +206,27 @@ def _safe_name(name: str, prefix: str) -> str:
 def list_remote(cfg: Config, *, par_url: str | None = None, tentativas: int = 4, espera_base: float = 2.0,
                 _inseguro_para_testes: bool = False) -> list[dict]:
     """Lista objetos (exige PAR com listagem habilitada). Segue `nextStartWith` (ListObjects)."""
-    base = _base_url(cfg, par_url, _inseguro_para_testes)
     out: list[dict] = []
+    if not par_url and gcs_bucket(cfg):
+        page = None
+        for _ in range(1000):
+            params = {"fields": "items(name,size),nextPageToken", "prefix": _prefix(cfg)}
+            if page:
+                params["pageToken"] = page
+            r = _gcs("GET", f"{GCS_API}/storage/v1/b/{gcs_bucket(cfg)}/o", params=params, tentativas=tentativas, espera_base=espera_base)
+            try:
+                doc = r.json()
+            except ValueError:
+                raise OffsiteError("resposta de listagem inválida (não é JSON)") from None
+            finally:
+                r.close()
+            out += [{"name": o["name"], "size": int(o["size"]) if str(o.get("size", "")).isdigit() else None}
+                    for o in doc.get("items", []) if "name" in o]
+            page = doc.get("nextPageToken")
+            if not page:
+                break
+        return sorted(out, key=lambda o: o["name"])
+    base = _base_url(cfg, par_url, _inseguro_para_testes)
     start = None
     for _ in range(1000):
         params = {"fields": "name,size", "prefix": _prefix(cfg)} if _prefix(cfg) else {"fields": "name,size"}
@@ -179,11 +249,15 @@ def list_remote(cfg: Config, *, par_url: str | None = None, tentativas: int = 4,
 def download(cfg: Config, name: str, dest: Path, *, par_url: str | None = None, tentativas: int = 4,
              espera_base: float = 2.0, _inseguro_para_testes: bool = False) -> Path:
     """GET do objeto para `dest` (gravação atômica, permissão 600)."""
-    base = _base_url(cfg, par_url, _inseguro_para_testes)
     _safe_name(name, _prefix(cfg))
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
-    r = _request("GET", base + quote(name, safe="/"), stream=True, tentativas=tentativas, espera_base=espera_base)
+    if not par_url and gcs_bucket(cfg):
+        r = _gcs("GET", f"{GCS_API}/storage/v1/b/{gcs_bucket(cfg)}/o/{quote(name, safe='')}", params={"alt": "media"},
+                 stream=True, tentativas=tentativas, espera_base=espera_base)
+    else:
+        r = _request("GET", _base_url(cfg, par_url, _inseguro_para_testes) + quote(name, safe="/"), stream=True,
+                     tentativas=tentativas, espera_base=espera_base)
     fd, tmp = tempfile.mkstemp(dir=dest.parent, prefix=".dl-")
     done = False
     try:
@@ -271,7 +345,7 @@ def sync_latest(cfg: Config, *, par_url: str | None = None, tentativas: int = 4,
     """Envia o backup local mais recente ainda não enviado, verifica o envio e grava o estado.
     Nunca levanta por falha de rede e nunca apaga backup local. status: ok | em_dia | erro | desativado | sem_backup."""
     if not (par_url or configured(cfg)):
-        return {"status": "desativado", "detalhe": "OCI_PAR_URL não configurada"}
+        return {"status": "desativado", "detalhe": "cópia externa não configurada"}
     st = _load_state(cfg)
     p = latest_backup(cfg)
     if p is None:

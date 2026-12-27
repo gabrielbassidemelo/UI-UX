@@ -454,7 +454,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "definir-config":
         from .config import set_config_value
-        if (args.secao, args.chave) not in (("dashboard", "https"), ("notificacoes", "url_dashboard"), ("garmin", "chave_expira_em")):
+        if (args.secao, args.chave) not in (("dashboard", "https"), ("notificacoes", "url_dashboard"), ("garmin", "chave_expira_em"),
+                                            ("backup", "offsite_bucket")):
             print("Ajuste não permitido por este comando; edite config.toml.")
             return 1
         set_config_value(cfg.home, args.secao, args.chave, args.valor)

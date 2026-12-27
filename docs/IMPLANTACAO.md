@@ -6,6 +6,9 @@ executados no ambiente de desenvolvimento apenas com **dados sintéticos**. **Na
 Oracle, em um bucket real, contra a API real do WHOOP ou em um iPhone real.** Cada etapa que depende de você
 está marcada com 🔶. O sistema só pode ser considerado operacional depois da lista da seção 8.
 
+**Sem CNPJ?** O cadastro da Oracle no Brasil passou a oferecer só conta "Corporate". Use o roteiro do Google Cloud:
+`IMPLANTACAO_GOOGLE.md`.
+
 Tudo é feito pelo Safari do iPhone. Leia antes `INFRAESTRUTURA.md` (riscos da Oracle) e a seção
 "Antes de usar dados reais" de `SEGURANCA_LGPD.md`.
 

@@ -1,4 +1,4 @@
-# Use SEMPRE o roteiro guiado:  ./deploy/oracle/configurar.sh   (docs/IMPLANTACAO.md)
+# Use SEMPRE o roteiro guiado:  ./deploy/gcp/configurar.sh (docs/IMPLANTACAO_GOOGLE.md) ou ./deploy/oracle/configurar.sh (docs/IMPLANTACAO.md)
 # Ele configura a chave de recuperação e a cópia externa dos backups ANTES de qualquer dado real.
 # IA local opcional:  docker compose --profile ia-local up -d   e  [ia] modo = "local", ollama_url = "http://ollama:11434"
 services:
