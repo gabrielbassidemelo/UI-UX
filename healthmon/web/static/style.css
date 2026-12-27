@@ -337,3 +337,4 @@ details.sheet summary { cursor: pointer; }
 .tile .val.sm { font-size: 1.35rem; margin: 4px 0 6px; }
 .tile.sel { outline: 2px solid var(--accent); outline-offset: -2px; }
 .seg { border-radius: 16px; padding: 4px; } .seg button { border-radius: 12px; font-weight: 600; }
+.note-img { display: block; max-width: 100%; border-radius: 14px; margin-top: 8px; }

@@ -215,6 +215,15 @@ class Service:
         notify.dispatch_alerts(self.cfg, self.db)
         return str(r.get("status"))
 
+    def job_inbox(self) -> int:
+        """Lê o que foi enviado ao bot do Telegram (anotações, fotos, /comi, /peso). Não é registrado em job_runs: roda a cada minuto."""
+        from . import inbox
+        try:
+            return inbox.poll(self.cfg, self.db)
+        except Exception as e:  # noqa: BLE001 — rede ou Telegram fora do ar: tenta de novo no próximo minuto
+            log.debug("Caixa de entrada do Telegram indisponível: %s", type(e).__name__)
+            return 0
+
     @tracked("retencao")
     def job_retention(self) -> str:
         raw = int(self.cfg.get("retencao", "brutos_dias", 400))
@@ -292,6 +301,9 @@ class Service:
         h, m = hm(g("backup", "hora", "03:30"))
         scheduler.add_job(self.job_backup, "cron", hour=h, minute=m, timezone=tz, id=self._jid("backup"),
                           misfire_grace_time=6 * 3600, coalesce=True)
+        from . import inbox
+        if inbox.enabled(self.cfg):
+            scheduler.add_job(self.job_inbox, "interval", seconds=60, id=self._jid("inbox"), max_instances=1, coalesce=True)
         scheduler.add_job(self.job_offsite_retry, "cron", hour="9,15,21", minute=20, timezone=tz, id=self._jid("offsite-retry"),
                           misfire_grace_time=3 * 3600, coalesce=True)
         scheduler.add_job(self.job_retention, "cron", day_of_week="mon", hour=4, minute=10, timezone=tz, id=self._jid("retention"),

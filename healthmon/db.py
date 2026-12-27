@@ -162,6 +162,10 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
     endpoint TEXT PRIMARY KEY, p256dh TEXT NOT NULL, auth TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS user_supplements (
     key TEXT PRIMARY KEY, dose TEXT, since TEXT, status TEXT NOT NULL DEFAULT 'em_uso', notes TEXT);
+CREATE TABLE IF NOT EXISTS notes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL, time TEXT, text TEXT, photo TEXT,
+    source TEXT NOT NULL DEFAULT 'painel', created_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_notes_date ON notes(date);
 """
 
 

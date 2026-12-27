@@ -701,7 +701,7 @@ def main(argv: list[str] | None = None) -> int:
             (cfg.home / name).unlink(missing_ok=True)
         for f in list(cfg.home.glob("healthmon*.db*")) + [cfg.db_path, Path(str(cfg.db_path) + "-wal"), Path(str(cfg.db_path) + "-shm")]:
             f.unlink(missing_ok=True)
-        for d in (cfg.home / "tokens", cfg.home / "relatorios", cfg.home / "exames", cfg.home / "backups", cfg.backup_dir):
+        for d in (cfg.home / "tokens", cfg.home / "relatorios", cfg.home / "exames", cfg.home / "anexos", cfg.home / "backups", cfg.backup_dir):
             shutil.rmtree(d, ignore_errors=True)
         left = [f.name for f in cfg.home.iterdir()] if cfg.home.exists() else []
         print("Restou na pasta de dados:", ", ".join(left) or "nada")

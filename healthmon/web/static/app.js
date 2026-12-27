@@ -93,7 +93,7 @@
   // ---------------------------------------------------------------- navegação
   const TITLES = { hoje: "Hoje", saude: "Saúde", treino: "Treino", nutricao: "Comida", mais: "Mais", metabolismo: "Gasto de energia",
     composicao: "Peso e composição", suplementos: "Suplementos", exames: "Exames de sangue", evolucao: "Evolução e objetivos",
-    recomendacoes: "Recomendações", relatorios: "Relatórios", config: "Configurações", garmin: "Conferência com o app" };
+    recomendacoes: "Recomendações", relatorios: "Relatórios", config: "Configurações", garmin: "Conferência com o app", notas: "Anotações" };
   function go(tab, sub = null) { state.tab = tab; state.sub = sub; render(); window.scrollTo(0, 0); }
   $$("nav.tabs button").forEach((b) => (b.onclick = () => go(b.dataset.tab)));
   $("#btn-back").onclick = () => go("mais");
@@ -417,7 +417,8 @@
     const groups = [["Acompanhar", [
         ["recomendacoes", "Recomendações de hoje", "O porquê de cada orientação", '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/>'],
         ["relatorios", "Relatórios", "Manhã, noite, semana e mês", '<path d="M6 3h9l4 4v14H6z"/><path d="M9 12h7M9 16h7M9 8h3"/>'],
-        ["evolucao", "Evolução e objetivos", "Seu progresso ao longo do tempo", '<path d="M4 19V5M4 19h16M8 15l3-4 3 2 5-7"/>']]],
+        ["evolucao", "Evolução e objetivos", "Seu progresso ao longo do tempo", '<path d="M4 19V5M4 19h16M8 15l3-4 3 2 5-7"/>'],
+        ["notas", "Anotações", "O que você escreveu ou mandou pelo Telegram", '<path d="M5 4h14v16H5z"/><path d="M8 9h8M8 13h8M8 17h4"/>']]],
       ["Corpo", [
         ["composicao", "Peso e composição", "Peso, gordura e tendência", '<circle cx="12" cy="7" r="3"/><path d="M6 21v-2a6 6 0 0 1 12 0v2"/>'],
         ["metabolismo", "Gasto de energia", "Quanto seu corpo gasta por dia", '<path d="M12 3c1 3 4 4.5 4 8a4 4 0 0 1-8 0c0-1.500.5-2.500 1.500-3.500C9.500 9 11 6 12 3z"/>'],
@@ -680,6 +681,19 @@
     };
   }
 
+  async function vNotas() {
+    $("#subtitle").textContent = "Seu diário";
+    const n = await api("/api/notas");
+    view.innerHTML = `<div class="card"><form class="f" id="note-form"><label>Nova anotação<textarea name="texto" rows="2" maxlength="2000" required placeholder="Como foi o dia, o que sentiu, o que mudou…"></textarea></label>
+        <button class="primary" type="submit">Guardar</button></form>
+        <p class="small muted">${n.telegram ? "Você também pode mandar texto ou foto para o seu bot no Telegram. /comi registra refeição e /peso registra o peso." : "Para anotar pelo Telegram (texto ou foto), ligue o Telegram no servidor (configurar-telegram)."}</p></div>
+      ${n.notas.length ? `<div class="card">${n.notas.map((x) => `<div class="meal"><div class="t"><small>${dateBR(x.date)}${x.time ? " · " + esc(x.time) : ""}${x.source === "telegram" ? " · Telegram" : ""}</small>
+          ${x.text ? `<b style="font-weight:500;white-space:pre-wrap">${esc(x.text)}</b>` : ""}${x.tem_foto ? `<img class="note-img" loading="lazy" alt="Foto da anotação" src="/api/notas/${Number(x.id)}/foto">` : ""}</div>
+          <div class="k"><button class="danger" data-delnote="${Number(x.id)}">apagar</button></div></div>`).join("")}</div>` : `<p class="empty">Nenhuma anotação ainda.</p>`}`;
+    onSubmit("#note-form", async (d) => { await post("/api/notas", d); toast("Anotado"); render(); });
+    $$("[data-delnote]").forEach((b) => (b.onclick = async () => { await api(`/api/notas/${b.dataset.delnote}`, { method: "DELETE" }); render(); }));
+  }
+
   async function vGarmin() {
     $("#subtitle").textContent = `Compare com o ${META.app}`;
     const g = await api(`/api/garmin/conferencia${state.gday ? "?dia=" + encodeURIComponent(state.gday) : ""}`);
@@ -699,7 +713,7 @@
   }
 
   const VIEWS = { hoje: vHoje, saude: vSaude, treino: vTreino, nutricao: vNutricao, mais: vMais, metabolismo: vMetabolismo, composicao: vComposicao,
-    suplementos: vSuplementos, garmin: vGarmin, exames: vExames, evolucao: vEvolucao, recomendacoes: vRecomendacoes, relatorios: vRelatorios, config: vConfig };
+    suplementos: vSuplementos, garmin: vGarmin, notas: vNotas, exames: vExames, evolucao: vEvolucao, recomendacoes: vRecomendacoes, relatorios: vRelatorios, config: vConfig };
 
   $("#btn-sync").onclick = async () => {
     const b = $("#btn-sync"); b.classList.add("spin");

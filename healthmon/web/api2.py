@@ -384,6 +384,35 @@ def register(app: FastAPI, cfg: Config, db: Database, ref_day: Callable[[], date
         return {"arquivo": guard(lambda: labs.store_original(cfg, name, data)),
                 "nota": "Arquivo guardado apenas neste servidor. Digite os valores no formulário; a leitura automática não está implementada."}
 
+    # --------------------------------------------------------------- anotações (painel e Telegram)
+    @app.get("/api/notas")
+    def notas():
+        from .. import inbox
+        return {"notas": inbox.list_notes(db), "telegram": inbox.enabled(cfg)}
+
+    @app.post("/api/notas")
+    async def notas_post(request: Request):
+        from .. import inbox
+        b = await body(request)
+        text = str(b.get("texto", "")).strip()
+        if not text:
+            raise HTTPException(400, "Escreva a anotação.")
+        return {"id": inbox.add_note(db, day_arg(b.get("dia")).isoformat(), text, source="painel")}
+
+    @app.get("/api/notas/{nid}/foto")
+    def notas_foto(nid: int):
+        from .. import inbox
+        got = inbox.photo_bytes(cfg, db, nid)                # lido aqui dentro: a resposta não depende da pessoa depois
+        if not got:
+            raise HTTPException(404, "Sem foto.")
+        return Response(got[0], media_type=got[1], headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
+
+    @app.delete("/api/notas/{nid}")
+    def notas_del(nid: int):
+        from .. import inbox
+        inbox.delete_note(cfg, db, nid)
+        return {"ok": True}
+
     # --------------------------------------------------------------- objetivos
     @app.get("/api/objetivos")
     def objetivos():

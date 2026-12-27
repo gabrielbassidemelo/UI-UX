@@ -182,6 +182,10 @@ comando por pessoa precisa de `--pessoa <usuário>`. Sem ele, o comando recusa e
    números passam pelos servidores do Telegram e ficam no histórico da conversa) e **só aviso** (a mensagem diz
    que há relatório novo, sem números; é o padrão). Cada pessoa configura o próprio Telegram; o de uma conta nunca
    recebe avisos de outra. Não executado contra o Telegram real.
+   **Mandar anotações pelo Telegram.** Com o Telegram ligado, o que você envia ao seu bot é guardado no painel
+   (Mais → Anotações) em até um minuto: texto ou foto vira anotação do dia; `/comi 150 g frango, 200 g arroz`
+   registra a refeição; `/peso 82,4` registra o peso. Só a sua conversa é aceita. As fotos não são analisadas e
+   ficam fora do backup do banco. Tudo o que você envia passa pelos servidores do Telegram.
 9. **Ensaio de recuperação** (obrigatório antes de confiar no backup): `RECUPERACAO_DESASTRES.md`, seção
    "Recuperação completa em VM nova". O ensaio rápido, que não toca no banco em uso, é feito conta por conta
    (troque `<usuário>`):
