@@ -112,6 +112,7 @@ class Report:
     missing: list[str]
     facts: dict[str, Any]
     ai_mode: str = "regras"
+    message: str = ""           # texto curto para mensagem (Telegram/e-mail), usado só no nível "completo"
 
 
 PREVIEW_ONLY = False        # True: monta os fatos sem chamar IA nem gravar (prévia de consentimento)
@@ -225,10 +226,26 @@ def daily(cfg: Config, db: Database, day: date, sync_failed: bool = False) -> Re
         summary += f" · HRV {fmt('hrv_last_night', r.get('hrv_last_night'))}"
     if pts:
         summary += f" · {len(pts)} ponto(s) de atenção"
+    # Texto para mensagem (Telegram/e-mail, só no nível "completo"): o essencial do dia em poucas linhas.
+    lines = [tips[0] if tips else ins.STATUS_TXT[rec["status"]]]
+    nums = [f"{lbl} {fmt(k, r.get(k))}" for k, lbl in (("recovery_score", "Recuperação"), ("sleep_seconds", "Sono"),
+            ("hrv_last_night", "HRV"), ("resting_hr", "FC de repouso")) if r.get(k) is not None]
+    if nums:
+        lines.append(" · ".join(nums))
+    try:
+        ses = plan["sessao"]
+        lines.append("Treino de hoje: " + ses["titulo"] + (f" (cerca de {ses['sessao']['duracao_min']} min)" if ses.get("tipo") == "forca" else ""))
+    except Exception:  # noqa: BLE001 — sem plano do dia, a mensagem segue sem essa linha
+        pass
+    if pts:
+        lines.append("Atenção: " + "; ".join(p["texto"].split(":")[0] for p in pts[:3]))
+    message = "\n".join(lines)
     facts = {"dia": day.isoformat(), "recuperacao": rec, "avaliacoes": av, "ausentes": missing,
              "pontos_atencao": [p["texto"] for p in pts], "sugestoes_motor": tips,
              "prontidao": {"nivel": (ready or {}).get("nivel")}}       # a IA não é chamada em dia de pausa
-    return _finish(cfg, db, Report("diario", day, day, doc, summary, missing, facts))
+    rep = Report("diario", day, day, doc, summary, missing, facts)
+    rep.message = message
+    return _finish(cfg, db, rep)
 
 
 # ------------------------------------------------------------------- noturno
@@ -271,7 +288,8 @@ def nightly(cfg: Config, db: Database, day: date) -> Report:
     doc.h("Para uma boa noite de sono")
     tips = ins.night_suggestions(snap, reg)
     doc.ul(tips)
-    summary = f"Passos {fmt('steps', r.get('steps'))} · estresse médio {fmt('stress_avg', r.get('stress_avg'))}"
+    summary = f"Passos {fmt('steps', r.get('steps'))}" + (f" · esforço {fmt('strain', r.get('strain'))}" if r.get("strain") is not None
+                                                           else f" · estresse médio {fmt('stress_avg', r.get('stress_avg'))}" if r.get("stress_avg") is not None else "")
     if acts:
         summary += f" · {len(acts)} atividade(s)"
     facts = {"dia": day.isoformat(), "avaliacoes": {k: av[k] for k in av if METRICS[k].categoria in ("atividade", "estresse")},

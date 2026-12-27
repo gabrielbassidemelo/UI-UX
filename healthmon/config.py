@@ -202,3 +202,33 @@ def set_config_value(home: Path, section: str, key: str, value: str) -> None:
     tmp = path.with_name(".config.toml.tmp")
     write_private_file(tmp, "\n".join(out) + "\n")
     os.replace(tmp, path)
+
+
+def set_notifications(home: Path, canais: list[str], nivel: str) -> None:
+    """Grava [notificacoes] canais e nivel_conteudo no config.toml de `home` (cria o arquivo ou a seção se faltar)."""
+    if nivel not in ("minimo", "completo") or any(c not in ("push", "telegram", "email") for c in canais):
+        raise ValueError("configuração de notificações inválida")
+    path = home / "config.toml"
+    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    vals = {"canais": "[" + ", ".join(f'"{c}"' for c in canais) + "]", "nivel_conteudo": f'"{nivel}"'}
+    out, cur, seen, has_section = [], None, set(), False
+    for ln in lines:
+        m = re.match(r"^\[([^\]]+)\]", ln.strip())
+        if m:
+            if cur == "notificacoes":
+                out += [f"{k} = {v}" for k, v in vals.items() if k not in seen]
+                seen |= set(vals)
+            cur = m.group(1)
+            has_section = has_section or cur == "notificacoes"
+        k = re.match(r"^(canais|nivel_conteudo)\s*=", ln)
+        if cur == "notificacoes" and k:
+            ln = f"{k.group(1)} = {vals[k.group(1)]}"
+            seen.add(k.group(1))
+        out.append(ln)
+    if cur == "notificacoes":
+        out += [f"{k} = {v}" for k, v in vals.items() if k not in seen]
+    elif not has_section:
+        out += ["", "[notificacoes]"] + [f"{k} = {v}" for k, v in vals.items()]
+    tmp = path.with_name(".config.toml.tmp")
+    write_private_file(tmp, "\n".join(out) + "\n")
+    os.replace(tmp, path)

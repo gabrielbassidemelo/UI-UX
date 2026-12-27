@@ -83,6 +83,7 @@ def main(argv: list[str] | None = None) -> int:
     ps.add_argument("id")
     pr = sub.add_parser("pessoa-remover", help="modo família: apaga a conta e TODOS os dados de uma pessoa neste servidor")
     pr.add_argument("id")
+    sub.add_parser("configurar-telegram", help="liga o envio dos relatórios e avisos para o SEU Telegram (token digitado oculto)")
     sub.add_parser("whoop", help="estado da conexão com o WHOOP e o endereço de retorno a cadastrar no app do WHOOP")
     sub.add_parser("validar-whoop", help="valida a API do WHOOP: token, renovação, estrutura, unidades, fuso, histórico (sem valores)")
     sub.add_parser("desconectar-whoop", help="revoga o acesso no WHOOP e apaga os tokens do servidor")
@@ -542,6 +543,43 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         print(json.dumps(llm.consent_status(cfg), ensure_ascii=False) or "sem consentimento")
         return 0
+
+    if args.cmd == "configurar-telegram":
+        import re as _re
+        import requests
+        from .config import set_notifications, set_secret
+        from .notify import send
+        print("1) No Telegram, fale com @BotFather, envie /newbot e copie o token que ele devolver.\n"
+              "2) Abra a conversa com o SEU bot novo e envie qualquer mensagem (ex.: oi).")
+        tok = getpass.getpass("Token do bot (não aparece na tela): ").strip()
+        if not _re.fullmatch(r"\d{6,12}:[A-Za-z0-9_-]{30,60}", tok):
+            print("Token com formato inesperado. Nada foi alterado.")
+            return 1
+        try:
+            ups = requests.get(f"https://api.telegram.org/bot{tok}/getUpdates", timeout=20).json().get("result", [])
+            chats = {str(u["message"]["chat"]["id"]) for u in ups if isinstance(u.get("message"), dict)
+                     and u["message"].get("chat", {}).get("type") == "private"}
+        except Exception:  # noqa: BLE001 — nada do token ou da resposta vai para a tela
+            print("Não consegui falar com o Telegram. Confira o token e a rede. Nada foi alterado.")
+            return 1
+        if len(chats) != 1:
+            print("Não encontrei exatamente uma conversa privada com o bot. Envie uma mensagem a ele pelo seu Telegram "
+                  "e rode de novo. Nada foi alterado.")
+            return 1
+        print("\nOs relatórios podem ir de dois jeitos:\n"
+              "  resumo  — a mensagem traz os números do dia (recuperação, sono, HRV, treino). Esses dados passam pelos\n"
+              "            servidores do Telegram e ficam no histórico da conversa.\n"
+              "  aviso   — a mensagem só diz que há relatório novo, com o link do painel. Nenhum número sai do servidor.")
+        nivel = "completo" if input("Digite RESUMO para receber os números na mensagem (Enter = só aviso): ").strip() == "RESUMO" else "minimo"
+        set_secret(cfg.home, "TELEGRAM_BOT_TOKEN", tok)
+        set_secret(cfg.home, "TELEGRAM_CHAT_ID", chats.pop())
+        set_notifications(cfg.home, ["push", "telegram"], nivel)
+        del tok
+        cfg = ppl.person_config(load_config(root.home), cfg.person_id) if getattr(cfg, "person_id", None) else load_config(cfg.home)
+        sent = send(cfg, "healthmon: teste", "Telegram ligado. Esta mensagem de teste não contém dados de saúde.", db)
+        print(f"Configurado ({'resumo com números' if nivel == 'completo' else 'só aviso'}). Teste enviado por: {', '.join(sent) or 'nenhum canal'}.")
+        print("Reinicie o serviço para valer nos envios automáticos: docker compose restart healthmon")
+        return 0 if "telegram" in sent else 1
 
     if args.cmd == "testar-notificacao":
         from .notify import send

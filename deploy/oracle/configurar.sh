@@ -172,6 +172,9 @@ Painel: $URL   (abra no Safari do iPhone com o Tailscale ligado e adicione à Te
        $RUN $P validar-whoop
   4. Importe o histórico:
        $RUN $P historico --dias 365
+  5. (Opcional) Receba o relatório da manhã e os avisos no seu Telegram:
+       $SEC $P configurar-telegram
+       $C restart healthmon
 Próximos passos (docs/IMPLANTACAO.md, seção 7): conferência com o app WHOOP, ensaio de recuperação, contas da
 família (./deploy/oracle/configurar.sh --pessoa) e fechar o SSH público.
 TXT

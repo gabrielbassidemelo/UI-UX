@@ -83,8 +83,8 @@ def test_every_endpoint_serves_only_the_logged_person(app, fam):
     ca, _ = login(app, "ana")
     cb, _ = login(app, "bruno")
     assert ca.get("/api/meta").json()["pessoa"] == "Ana" and cb.get("/api/meta").json()["pessoa"] == "Bruno"
-    wa = json.dumps(ca.get("/api/composicao?days=30").json())
-    wb = json.dumps(cb.get("/api/composicao?days=30").json())
+    wa = json.dumps(ca.get("/api/composicao?days=365").json())
+    wb = json.dumps(cb.get("/api/composicao?days=365").json())
     assert "61.5" in wa and "93.2" not in wa and "93.2" in wb and "61.5" not in wb
     assert "Ana" in ca.get(CK).json()["notes"] and "Bruno" in cb.get(CK).json()["notes"]
     assert ca.get("/api/calibracao").json()["dias_validos"] == 40 and cb.get("/api/calibracao").json()["dias_validos"] == 12
@@ -97,7 +97,7 @@ def test_every_endpoint_serves_only_the_logged_person(app, fam):
             assert "Bruno" not in ra.text and "93.2" not in ra.text, p
     # escrita de Ana não aparece para Bruno
     assert ca.post("/api/peso", json={"peso_kg": 60.7, "dia": END.isoformat()}, headers=H).status_code == 200
-    assert "60.7" in json.dumps(ca.get("/api/composicao?days=30").json()) and "60.7" not in json.dumps(cb.get("/api/composicao?days=30").json())
+    assert "60.7" in json.dumps(ca.get("/api/composicao?days=365").json()) and "60.7" not in json.dumps(cb.get("/api/composicao?days=365").json())
     assert fam.get("bruno").db.q1("SELECT COUNT(*) n FROM body_measurements")["n"] == 1
 
 
@@ -339,3 +339,79 @@ def test_rebuilt_server_gets_the_house_key_back_and_personal_keys_stay_personal(
     f2 = ppl.People(cfg)
     assert backup.verify_backup(f2.get("ana").cfg, backup.create_backup(f2.get("ana").cfg), priv)["modo"] == "completo"
     assert backup.verify_backup(f2.get("bruno").cfg, backup.create_backup(f2.get("bruno").cfg), privb)["modo"] == "completo"
+
+
+# ------------------------------------------------------------------ relatório por mensagem (Telegram), por pessoa
+class _Tg:
+    """Imita a API do Telegram: getUpdates devolve uma conversa privada; sendMessage guarda o que foi enviado."""
+
+    def __init__(self):
+        self.sent = []
+
+    def get(self, url, timeout=None):
+        class R:
+            def json(_s):
+                return {"result": [{"message": {"chat": {"id": 424242, "type": "private"}}}]}
+        return R()
+
+    def post(self, url, timeout=None, json=None):
+        self.sent.append((url, json))
+
+        class R:
+            def raise_for_status(_s):
+                return None
+        return R()
+
+
+TG_TOKEN = "123456789:" + "A" * 35
+
+
+def test_person_configures_own_telegram_and_gets_the_report_there(cfg, fam, monkeypatch, capsys):
+    import requests as rq
+    from healthmon import notify, reports
+    tg = _Tg()
+    monkeypatch.setattr(rq, "get", tg.get); monkeypatch.setattr(notify.requests, "post", tg.post)
+    monkeypatch.setattr(getpass, "getpass", lambda *_: TG_TOKEN)
+    monkeypatch.setattr(builtins, "input", lambda *_: "RESUMO")
+    assert cli.main(["--pessoa", "ana", "configurar-telegram"]) == 0
+    out = capsys.readouterr().out
+    assert TG_TOKEN not in out and "Teste enviado por" in out
+    ana, bruno = ppl.person_config(cfg, "ana"), ppl.person_config(cfg, "bruno")
+    assert ana.get("notificacoes", "canais") == ["push", "telegram"] and ana.get("notificacoes", "nivel_conteudo") == "completo"
+    assert bruno.get("notificacoes", "canais") == ["push"] and bruno.secret("TELEGRAM_BOT_TOKEN") is None    # só a conta de Ana
+    assert TG_TOKEN not in (cfg.home / "secrets.env").read_text() and oct((ana.home / "secrets.env").stat().st_mode)[-3:] == "600"
+    assert "dados de saúde" in tg.sent[0][1]["text"] and tg.sent[0][1]["chat_id"] == "424242"
+    tg.sent.clear()
+    a = ppl.People(cfg).get("ana")
+    rep = reports.daily(ana, a.db, END)
+    notify.notify_report(ana, "diário", rep.doc.title, rep.message or rep.summary, a.db)
+    text = tg.sent[-1][1]["text"]
+    assert "HRV" in text and "Sono" in text and TG_TOKEN not in text
+    tg.sent.clear()
+    b = ppl.People(cfg).get("bruno")
+    notify.notify_report(bruno, "diário", "t", reports.daily(bruno, b.db, END).summary, b.db)
+    assert tg.sent == []                                             # o relatório de Bruno não vai para o Telegram de Ana
+
+
+def test_telegram_default_is_notice_only_without_health_numbers(cfg, fam, monkeypatch):
+    import requests as rq
+    from healthmon import notify, reports
+    tg = _Tg()
+    monkeypatch.setattr(rq, "get", tg.get); monkeypatch.setattr(notify.requests, "post", tg.post)
+    monkeypatch.setattr(getpass, "getpass", lambda *_: TG_TOKEN)
+    monkeypatch.setattr(builtins, "input", lambda *_: "")
+    assert cli.main(["--pessoa", "ana", "configurar-telegram"]) == 0
+    ana, a = ppl.person_config(cfg, "ana"), ppl.People(cfg).get("ana")
+    assert ana.get("notificacoes", "nivel_conteudo") == "minimo"
+    tg.sent.clear()
+    rep = reports.daily(ana, a.db, END)
+    notify.notify_report(ana, "diário", rep.doc.title, rep.message or rep.summary, a.db)
+    text = tg.sent[-1][1]["text"]
+    assert "disponível" in text and "HRV" not in text and "ms" not in text
+
+
+def test_bad_token_or_no_chat_changes_nothing(cfg, fam, monkeypatch):
+    monkeypatch.setattr(getpass, "getpass", lambda *_: "token-invalido")
+    assert cli.main(["--pessoa", "ana", "configurar-telegram"]) == 1
+    assert not (ppl.person_config(cfg, "ana").home / "secrets.env").exists()
+    assert ppl.person_config(cfg, "ana").get("notificacoes", "canais") == ["push"]

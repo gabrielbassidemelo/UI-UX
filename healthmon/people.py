@@ -28,6 +28,7 @@ from .db import Database
 ID_RE = re.compile(r"^[a-z][a-z0-9_-]{1,23}$")
 RESERVED = {"admin", "root", "static", "api", "login", "whoop", "pessoas", "todas", "todos"}
 SHARED_SECRETS = {"WHOOP_CLIENT_ID", "WHOOP_CLIENT_SECRET", "OCI_PAR_URL", "GARMIN_PERSONAL_API_KEY"}
+PERSONAL_SECRETS = {"TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"}
 MAX_PEOPLE = 10                      # limite do nível gratuito de apps do WHOOP (10 membros conectados)
 
 
@@ -102,15 +103,23 @@ def person_config(root: Config, pid: str) -> Config:
         data = _deep_merge(data, tomllib.loads(own.read_text(encoding="utf-8")))
     # Avisos de uma pessoa só vão para o iPhone DELA (push do painel). Telegram e e-mail configurados na raiz
     # pertencem a quem administra: herdá-los mandaria os avisos de todos para uma pessoa só.
-    notif = dict(data.get("notificacoes", {}))
-    notif["canais"] = [c for c in (notif.get("canais") or []) if c == "push"] or ["push"]
+    notif = dict(root.data.get("notificacoes", {}))
+    notif["canais"] = ["push"]
     notif["nivel_conteudo"] = "minimo"
     for k in ("email_para", "email_de", "smtp_host", "smtp_usuario"):
         notif.pop(k, None)
+    # A pessoa pode ter os PRÓPRIOS canais (ex.: o Telegram dela), gravados na pasta dela por `configurar-telegram`.
+    own_cfg = tomllib.loads(own.read_text(encoding="utf-8")).get("notificacoes", {}) if own.exists() else {}
+    own_secrets = {k: v for k, v in (load_secrets_file(home / "secrets.env") if (home / "secrets.env").exists() else {}).items()
+                   if k in PERSONAL_SECRETS}
+    if isinstance(own_cfg.get("canais"), list):
+        notif["canais"] = [c for c in own_cfg["canais"] if c == "push" or (c == "telegram" and own_secrets.get("TELEGRAM_BOT_TOKEN"))] or ["push"]
+    if own_cfg.get("nivel_conteudo") in ("minimo", "completo"):
+        notif["nivel_conteudo"] = own_cfg["nivel_conteudo"]
     data = {**data, "notificacoes": notif}
     data = _deep_merge(data, {"backup": {"offsite_prefixo": f"{pid}/", "diretorio": ""}})
     shared = {k: v for k, v in root.secrets.items() if k in SHARED_SECRETS}
-    return Config(home=home, data=data, secrets=shared, shared_home=root.home, person_id=pid)
+    return Config(home=home, data=data, secrets={**shared, **own_secrets}, shared_home=root.home, person_id=pid)
 
 
 class People:

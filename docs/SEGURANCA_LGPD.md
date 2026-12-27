@@ -48,6 +48,11 @@ Nada mais. Não há telemetria. Os testes automatizados verificam que o relatór
 contém valores de saúde nem tokens, e que os tokens ficam fora do banco. Isso é teste com dados sintéticos, não
 auditoria.
 
+**Telegram (opcional, desligado por padrão).** Se você rodar `configurar-telegram` e escolher "resumo", os números
+do relatório diário (recuperação, sono, HRV, FC de repouso, treino do dia) passam pelos servidores do Telegram e
+ficam no histórico da sua conversa com o bot. Em "só aviso", nenhum número sai. O token do bot fica na pasta da
+sua conta, fora do banco e dos backups.
+
 ### O que chega ao iPhone
 Páginas do painel, pela rede privada da Tailscale com HTTPS, somente depois do login. O painel não é
 publicado na internet (o script confere que o Tailscale Funnel está desligado). O navegador guarda em cache

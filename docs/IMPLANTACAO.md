@@ -171,6 +171,17 @@ comando por pessoa precisa de `--pessoa <usuário>`. Sem ele, o comando recusa e
    Passos, calorias e Strain valem para o **ciclo** (de um sono ao seguinte), não para o dia de meia-noite a
    meia-noite: pequenas diferenças são esperadas. Estresse, Body Battery e VO2 máx. não são fornecidos pelo WHOOP
    e não aparecem nessa lista.
+   **Relatório por mensagem (opcional).** Além da notificação do painel, o relatório da manhã e os avisos podem
+   chegar no seu Telegram:
+   ```bash
+   docker run --rm -it --log-driver none -v "$PWD/data:/data" healthmon:local healthmon --pessoa <usuário> configurar-telegram
+   docker compose restart healthmon
+   ```
+   O comando explica como criar o seu bot no Telegram (@BotFather), pede o token com a tela oculta e envia uma
+   mensagem de teste. Você escolhe entre **resumo** (a mensagem traz recuperação, sono, HRV e o treino do dia; esses
+   números passam pelos servidores do Telegram e ficam no histórico da conversa) e **só aviso** (a mensagem diz
+   que há relatório novo, sem números; é o padrão). Cada pessoa configura o próprio Telegram; o de uma conta nunca
+   recebe avisos de outra. Não executado contra o Telegram real.
 9. **Ensaio de recuperação** (obrigatório antes de confiar no backup): `RECUPERACAO_DESASTRES.md`, seção
    "Recuperação completa em VM nova". O ensaio rápido, que não toca no banco em uso, é feito conta por conta
    (troque `<usuário>`):

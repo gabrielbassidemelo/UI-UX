@@ -124,7 +124,7 @@ class Service:
                                        replace_existing=True)
                 return "retentativa"
         rep = reports.daily(self.cfg, self.db, today, sync_failed=res["status"] == "erro")
-        notify.notify_report(self.cfg, "diário", rep.doc.title, rep.summary, self.db)
+        notify.notify_report(self.cfg, "diário", rep.doc.title, getattr(rep, "message", None) or rep.summary, self.db)
         return "gerado"
 
     @tracked("relatorio_noturno")
