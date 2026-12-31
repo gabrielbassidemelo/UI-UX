@@ -7,12 +7,20 @@
   let META = null, charts = [], state = { tab: "hoje", sub: null, area: "recuperacao", days: 30, metric: null, cmp: 7, kind: "" };
 
   // ---------------------------------------------------------------- infra
+  // Respostas de leitura ficam 5 min só na memória desta aba (nada em disco): trocar de tela não refaz as contas no servidor.
+  // Qualquer gravação e o botão de atualizar limpam tudo.
+  const memo = new Map(), MEMO_MS = 5 * 60 * 1000;
   async function api(path, opts = {}) {
+    const isGet = !opts.method || opts.method === "GET";
+    if (isGet && !opts.raw) { const m = memo.get(path); if (m && Date.now() - m.t < MEMO_MS) return structuredClone(m.v); }
+    if (!isGet) memo.clear();
     const headers = { "X-HM": "1", ...(opts.raw ? {} : { "Content-Type": "application/json" }), ...(opts.headers || {}) };
     const r = await fetch(path, { credentials: "same-origin", ...opts, headers });
     if (r.status === 401) { location.href = "/login"; throw new Error("sessão expirada"); }
     if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.detail || d.erro || r.statusText); }
-    return r.json();
+    const j = await r.json();
+    if (!isGet) memo.clear(); else if (!opts.raw) memo.set(path, { t: Date.now(), v: structuredClone(j) });
+    return j;
   }
   const post = (path, body) => api(path, { method: "POST", body: JSON.stringify(body || {}) });
   let toastT;
@@ -764,7 +772,7 @@
 
   $("#btn-sync").onclick = async () => {
     const b = $("#btn-sync"); b.classList.add("spin");
-    try { const r = await post("/api/sync"); toast(r.mensagem); setTimeout(() => { b.classList.remove("spin"); render(); }, 25000); }
+    try { const r = await post("/api/sync"); toast(r.mensagem); render(); setTimeout(() => { b.classList.remove("spin"); memo.clear(); render(); }, 25000); }
     catch (e) { b.classList.remove("spin"); toast("Falha: " + e.message); }
   };
   (async () => {

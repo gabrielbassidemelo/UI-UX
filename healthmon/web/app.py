@@ -131,6 +131,8 @@ def create_app(cfg: Config, db: Database | None = None, sync_fn: Callable[[], An
         resp.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
         if path.startswith("/api/"):
             resp.headers["Cache-Control"] = "no-store"
+        elif path.startswith("/static/") or path in ("/", "/sw.js"):
+            resp.headers["Cache-Control"] = "no-cache"      # sempre confere com o servidor: atualização chega na hora
         if https:
             resp.headers["Strict-Transport-Security"] = "max-age=31536000"
         return resp
