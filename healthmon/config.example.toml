@@ -62,6 +62,10 @@ ollama_url = "http://127.0.0.1:11434"
 ollama_modelo = "qwen2.5:7b-instruct"
 nuvem_modelo = "claude-opus-5-5"
 
+[coach]
+# Lembrete da noite do plano de treino (só se houver treino do dia sem registro).
+lembrete = "20:30"
+
 [notificacoes]
 # Canais: "push" (PWA no iPhone, recomendado), "telegram", "email". Lista vazia = nenhuma.
 canais = ["push"]

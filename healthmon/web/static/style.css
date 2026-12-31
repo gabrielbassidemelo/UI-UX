@@ -338,3 +338,16 @@ details.sheet summary { cursor: pointer; }
 .tile.sel { outline: 2px solid var(--accent); outline-offset: -2px; }
 .seg { border-radius: 16px; padding: 4px; } .seg button { border-radius: 12px; font-weight: 600; }
 .note-img { display: block; max-width: 100%; border-radius: 14px; margin-top: 8px; }
+
+/* ---- coach: conversa */
+.chat { max-height: 46vh; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; -webkit-overflow-scrolling: touch; }
+.chat .msg { max-width: 88%; align-self: flex-start; background: var(--chip); border-radius: 16px 16px 16px 4px; padding: 10px 12px; }
+.chat .msg.me { align-self: flex-end; background: var(--accent); color: var(--on-accent); border-radius: 16px 16px 4px 16px; }
+.chat .msg p { margin: 0; white-space: pre-wrap; font-size: .92rem; }
+.chat .msg small { display: block; opacity: .7; font-size: .7rem; margin-top: 4px; }
+.coach-form { display: flex; gap: 8px; align-items: stretch; margin: 8px 0 16px; }
+.coach-form label { flex: 1; margin: 0; font-size: 0; }
+.coach-form input { width: 100%; font-size: 1rem; }
+.coach-form button { flex: none; min-height: 48px; }
+.coach-act { display: flex; gap: 8px; margin-top: 8px; }
+.coach-act button { flex: 1; min-height: 44px; }

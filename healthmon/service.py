@@ -125,7 +125,30 @@ class Service:
                 return "retentativa"
         rep = reports.daily(self.cfg, self.db, today, sync_failed=res["status"] == "erro")
         notify.notify_report(self.cfg, "diário", rep.doc.title, getattr(rep, "message", None) or rep.summary, self.db)
+        self._coach_morning(today)
         return "gerado"
+
+    def _coach_morning(self, today: date) -> None:
+        """Treino do dia. No nível "minimo" a notificação leva só o nome do treino, sem sinais de saúde."""
+        from . import coach
+        try:
+            full = coach.morning(self.db, self.cfg, today)
+            if full is None:
+                return
+            body = full if self.cfg.get("notificacoes", "nivel_conteudo", "minimo") == "completo" \
+                else coach.headline(self.db, self.cfg, today)
+            notify.send(self.cfg, "Treino de hoje", body or "", self.db)
+        except Exception as e:  # noqa: BLE001 — o coach nunca derruba o relatório diário
+            log.warning("Coach da manhã indisponível: %s", type(e).__name__)
+
+    @tracked("coach_lembrete")
+    def job_coach_evening(self) -> str:
+        from . import coach
+        text = coach.evening(self.db, self.cfg, today_local(self.cfg))
+        if not text:
+            return "nada"
+        notify.send(self.cfg, "Treinou hoje?", text, self.db)
+        return "enviado"
 
     @tracked("relatorio_noturno")
     def job_nightly(self) -> str:
@@ -292,6 +315,9 @@ class Service:
         h, m = hm(g("relatorios", "noturno", "22:00"))
         scheduler.add_job(self.job_nightly, "cron", hour=h, minute=m, timezone=tz, id=self._jid("nightly"),
                           misfire_grace_time=2 * 3600, coalesce=True)
+        h, m = hm(g("coach", "lembrete", "20:30"))
+        scheduler.add_job(self.job_coach_evening, "cron", hour=h, minute=m, timezone=tz, id=self._jid("coach-evening"),
+                          misfire_grace_time=3600, coalesce=True)
         h, m = hm(g("relatorios", "semanal_hora", "19:00"))
         scheduler.add_job(self.job_weekly, "cron", day_of_week=g("relatorios", "semanal_dia", "sun"),
                           hour=h, minute=m, timezone=tz, id=self._jid("weekly"), misfire_grace_time=12 * 3600, coalesce=True)

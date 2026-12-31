@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 import re
 import secrets
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -117,6 +117,13 @@ def handle(cfg: Config, db: Database, msg: dict[str, Any], http: Any = requests)
         except ValueError:
             return "Não entendi o peso. Ex.: /peso 82,4"
         return f"Peso registrado: {str(kg).replace('.', ',')} kg."
+    if text and not msg.get("photo"):
+        from . import coach
+        reply = coach.understand(db, cfg, text, date.fromisoformat(day))
+        if reply:
+            coach.say(db, date.fromisoformat(day), "voce", text, channel="telegram")
+            coach.say(db, date.fromisoformat(day), "coach", reply, channel="telegram")
+            return reply
     photo = None
     if isinstance(msg.get("photo"), list) and msg["photo"]:
         try:

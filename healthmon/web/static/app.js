@@ -93,7 +93,7 @@
   // ---------------------------------------------------------------- navegação
   const TITLES = { hoje: "Hoje", saude: "Saúde", treino: "Treino", nutricao: "Comida", mais: "Mais", metabolismo: "Gasto de energia",
     composicao: "Peso e composição", suplementos: "Suplementos", exames: "Exames de sangue", evolucao: "Evolução e objetivos",
-    recomendacoes: "Recomendações", relatorios: "Relatórios", config: "Configurações", garmin: "Conferência com o app", notas: "Anotações" };
+    coach: "Coach", recomendacoes: "Recomendações", relatorios: "Relatórios", config: "Configurações", garmin: "Conferência com o app", notas: "Anotações" };
   function go(tab, sub = null) { state.tab = tab; state.sub = sub; render(); window.scrollTo(0, 0); }
   $$("nav.tabs button").forEach((b) => (b.onclick = () => go(b.dataset.tab)));
   $("#btn-back").onclick = () => go("mais");
@@ -153,11 +153,12 @@
       : s.tipo === "forca" ? [s.titulo, `Musculação · cerca de ${s.sessao.duracao_min} min · ${s.sessao.exercicios.length} exercícios`]
       : s.tipo === "cardio" ? [s.titulo, `${s.cardio.duracao_min} min · ${s.cardio.intensidade}`]
       : s.tipo === "sem_plano" ? ["Você ainda não tem um plano", "Toque para criar o seu"] : [s.titulo, (s.texto || "").split(".")[0] + "."];
+    if (h.coach) { trTxt[0] = h.coach; trTxt[1] = "Plano de 12 semanas · toque para falar com o Coach"; }
     const pct = n.meta && n.meta.kcal ? Math.min(100, 100 * n.total.kcal / n.meta.kcal) : 0;
     const foodTxt = n.meta_bloqueada ? ["Metas de alimentação suspensas", "Veja o motivo em Comida"]
       : n.meta ? [`${nf(n.total.kcal)} de ${nf(n.meta.kcal)} kcal`, `Proteína ${nf(n.total.protein_g)} de ${nf(n.meta.proteina_g)} g`] : ["Sem meta definida", "Toque para revisar a proposta"];
     const plan = `<div class="plan">
-      <button class="plan-row" data-tab="treino"><span class="ico">${I('<path d="M6 8v8M3 10v4M18 8v8M21 10v4M6 12h12"/>')}</span><span class="txt"><b>${esc(trTxt[0])}</b><small>${esc(trTxt[1])}</small></span><span class="chev">›</span></button>
+      <button class="plan-row" ${h.coach ? 'data-go="coach"' : 'data-tab="treino"'}><span class="ico">${I('<path d="M6 8v8M3 10v4M18 8v8M21 10v4M6 12h12"/>')}</span><span class="txt"><b>${esc(trTxt[0])}</b><small>${esc(trTxt[1])}</small></span><span class="chev">›</span></button>
       <button class="plan-row" data-tab="nutricao"><span class="ico">${I('<path d="M12 7c-2-2.5-6-1.5-6 3 0 4 2.5 9 6 9s6-5 6-9c0-4.5-4-5.5-6-3z"/><path d="M12 7c0-2 1-3 2.5-3.5"/>')}</span><span class="txt"><b>${esc(foodTxt[0])}</b><small>${esc(foodTxt[1])}</small>${n.meta && !n.meta_bloqueada ? `<div class="mini"><i style="width:${pct}%"></i></div>` : ""}</span><span class="chev">›</span></button>
       <button class="plan-row" id="open-ck"><span class="ico">${I('<path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/>')}</span><span class="txt"><b>Como você está hoje?</b><small>${p.triagem_respondida ? '<span class="done">Check-in feito</span> · toque para rever' : "Leva 30 segundos e ajusta o treino de hoje"}</small></span><span class="chev">›</span></button></div>`;
     const scale = (name, label, max, lo, hi) => `<fieldset class="scale"><legend>${label}</legend><div class="opts">${Array.from({ length: max }, (_, i) => `<label><input type="radio" name="${name}" value="${i + 1}"><span>${i + 1}</span></label>`).join("")}</div><div class="ends"><span>${lo}</span><span>${hi}</span></div></fieldset>`;
@@ -415,6 +416,7 @@
     $("#subtitle").textContent = META.pessoa ? `Conta de ${META.pessoa}` : "Todas as áreas";
     const ic = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
     const groups = [["Acompanhar", [
+        ["coach", "Coach", "Plano de 12 semanas, treino do dia e conversa", '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>'],
         ["recomendacoes", "Recomendações de hoje", "O porquê de cada orientação", '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/>'],
         ["relatorios", "Relatórios", "Manhã, noite, semana e mês", '<path d="M6 3h9l4 4v14H6z"/><path d="M9 12h7M9 16h7M9 8h3"/>'],
         ["evolucao", "Evolução e objetivos", "Seu progresso ao longo do tempo", '<path d="M4 19V5M4 19h16M8 15l3-4 3 2 5-7"/>'],
@@ -681,6 +683,51 @@
     };
   }
 
+  async function vCoach() {
+    const c = await api("/api/coach"), h = c.hoje;
+    const send = async (texto) => { try { await post("/api/coach/mensagem", { texto }); render(); } catch (e) { toast(e.message); } };
+    if (!h.ativo) {
+      $("#subtitle").textContent = "Plano de 12 semanas";
+      view.innerHTML = `<div class="card"><h3 class="sec">Seu coach para o plano híbrido</h3>
+        <p>Força, corrida, natação e bike em 12 semanas, começando pela semana de testes. Toda manhã você recebe o treino do dia; à noite, eu pergunto se treinou; a carga e o volume se ajustam pelo que você relatar e pelos sinais da pulseira.</p>
+        <p class="small muted">Funciona por regras fixas, sem inteligência artificial: nenhum dado sai desta máquina. Não substitui avaliação médica. O início é sempre numa segunda-feira.</p>
+        <button class="primary full" id="coach-on">Ativar o plano</button></div>`;
+      $("#coach-on").onclick = async () => { try { await post("/api/coach/ativar", {}); toast("Plano ativado"); render(); } catch (e) { toast(e.message); } };
+      return;
+    }
+    $("#subtitle").textContent = h.semana ? `Semana ${h.semana} de 12${h.rotulo ? " · " + h.rotulo : ""} · versão ${c.versoes[h.versao_semana || h.versao]}` : `Começa em ${dateBR(h.inicio)}`;
+    const WORD = { forca_inferior: "inferior", forca_superior: "superior", forca_corpo: "corpo", natacao: "natação", sabado: "natação bike", corrida: "corrida", corrida_longa: "corrida" };
+    const ses = (s) => `<div class="ex"><h4>${esc(s.titulo)} ${s.status === "feito" ? '<span class="pill good">feito</span>' : s.status === "perdido" ? '<span class="pill warn">não feito</span>' : ""}</h4>
+      <p class="small">cerca de <b>${s.min} min</b> · ${esc(s.resumo)}</p>
+      ${s.linhas.length ? `<ul class="small">${s.linhas.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>` : ""}${s.nota ? `<p class="notice">${esc(s.nota)}</p>` : ""}
+      ${s.status ? "" : `<div class="coach-act"><button class="primary" data-key="${esc(s.chave)}" data-st="feito">Feito</button><button class="secondary" data-key="${esc(s.chave)}" data-st="perdido">Não deu</button></div>`}</div>`;
+    const sg = (h.sinais && h.sinais.sinais) || [];
+    const wk = c.semana.map((o) => `<div class="row"><span>${o.status === "feito" ? "✓" : o.status === "perdido" ? "✗" : "·"} ${esc(o.dia_nome)}<small>${esc(o.titulo)} · ${o.min} min</small></span></div>`).join("");
+    const quiet = h.estado === "parar" || h.estado === "bloqueado";
+    view.innerHTML = `
+      ${h.estado === "parar" ? `<div class="card alert urgent" role="alert"><h3>Não treine hoje</h3><p>${esc(h.texto)}</p></div>` : ""}
+      ${h.estado === "bloqueado" ? blockCard("Plano suspenso", h.texto, []) : ""}
+      ${quiet ? "" : `<section class="card today"><h3 class="big-title">${h.estado === "treino" ? "Treino de hoje" : h.estado === "descanso" ? "Descanso" : h.estado === "antes" ? "Falta pouco" : "Hoje"}</h3>
+        ${h.estado === "treino" ? h.sessoes.map(ses).join("") : `<p class="lead">${esc(h.texto || "")}</p>`}
+        ${sg.length ? `<p class="notice">${sg.map((x) => `<b>${esc(x.sinal)}</b>: ${esc(x.texto)}`).join(" · ")}. Hoje sem aumento de carga.</p>` : ""}</section>`}
+      ${wk ? `<details class="sheet"><summary>Esta semana · ${c.semana.filter((o) => o.status === "feito").length} de ${c.semana.length} feitas</summary><div class="inner">${wk}</div></details>` : ""}
+      <h2>Conversa</h2>
+      <div class="card chat" id="chat">${c.mensagens.length ? c.mensagens.map((m) => `<div class="msg ${m.role === "voce" ? "me" : ""}"><p>${esc(m.text)}</p><small>${dateBR(m.date)}</small></div>`).join("") : `<p class="empty">Escreva "ajuda" para ver o que eu entendo.</p>`}</div>
+      <div class="chips">${["treino", "amanhã", "semana", "sem dor", "ajuda"].map((q) => `<button data-q="${q}">${q}</button>`).join("")}</div>
+      <form class="f coach-form" id="coach-form"><label>Mensagem<input name="texto" maxlength="600" required autocomplete="off" placeholder="feito · não deu · dor 3 joelho · corri 8 min"></label>
+        <button class="primary" type="submit">Enviar</button></form>
+      <details class="sheet"><summary>Versão do plano e pausa</summary><div class="inner"><p class="small muted">A troca vale a partir da próxima semana.</p>
+        <div class="chips">${Object.entries(c.versoes).map(([k, v]) => `<button data-q="versão ${k}" class="${h.versao === k ? "on" : ""}">${esc(v)}</button>`).join("")}</div>
+        <button class="link" id="coach-off">Pausar o plano</button></div></details>
+      <p class="small muted">Dor no peito, desmaio, palpitação anormal ou falta de ar desproporcional: pare e procure urgência. O coach segue regras fixas e não substitui avaliação médica.</p>`;
+    wireNav();
+    const box = $("#chat"); box.scrollTop = box.scrollHeight;
+    $$("[data-q]", view).forEach((b) => (b.onclick = () => send(b.dataset.q)));
+    $$("[data-st]", view).forEach((b) => (b.onclick = () => send(`${b.dataset.st === "feito" ? "feito" : "não deu"} ${WORD[b.dataset.key]}`)));
+    onSubmit("#coach-form", async (d) => { await post("/api/coach/mensagem", d); render(); });
+    $("#coach-off").onclick = async () => { await post("/api/coach/pausar"); toast("Plano pausado"); render(); };
+  }
+
   async function vNotas() {
     $("#subtitle").textContent = "Seu diário";
     const n = await api("/api/notas");
@@ -713,7 +760,7 @@
   }
 
   const VIEWS = { hoje: vHoje, saude: vSaude, treino: vTreino, nutricao: vNutricao, mais: vMais, metabolismo: vMetabolismo, composicao: vComposicao,
-    suplementos: vSuplementos, garmin: vGarmin, notas: vNotas, exames: vExames, evolucao: vEvolucao, recomendacoes: vRecomendacoes, relatorios: vRelatorios, config: vConfig };
+    suplementos: vSuplementos, garmin: vGarmin, notas: vNotas, exames: vExames, evolucao: vEvolucao, recomendacoes: vRecomendacoes, coach: vCoach, relatorios: vRelatorios, config: vConfig };
 
   $("#btn-sync").onclick = async () => {
     const b = $("#btn-sync"); b.classList.add("spin");

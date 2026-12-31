@@ -233,6 +233,9 @@ def daily(cfg: Config, db: Database, day: date, sync_failed: bool = False) -> Re
     if nums:
         lines.append(" · ".join(nums))
     try:
+        from . import coach
+        if coach.active(db):
+            raise LookupError          # com o coach ligado, o treino do dia vai na mensagem própria dele
         ses = plan["sessao"]
         lines.append("Treino de hoje: " + ses["titulo"] + (f" (cerca de {ses['sessao']['duracao_min']} min)" if ses.get("tipo") == "forca" else ""))
     except Exception:  # noqa: BLE001 — sem plano do dia, a mensagem segue sem essa linha

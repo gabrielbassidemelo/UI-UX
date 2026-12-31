@@ -89,7 +89,8 @@ def register(app: FastAPI, cfg: Config, db: Database, ref_day: Callable[[], date
             # meta bloqueada/indisponível: nunca mostrar a meta antiga como se estivesse valendo
             nutr = {**nutr, "meta": None, "meta_bloqueada": True}
             nutr.pop("restante", None)
-        return {**plan, "tendencia_recuperacao": trend, "nutricao": nutr,
+        from .. import coach
+        return {**plan, "tendencia_recuperacao": trend, "nutricao": nutr, "coach": coach.headline(db, cfg, d),
                 "ultima_sincronizacao": db.last_successful_sync(),
                 "alertas": [a for a in db.alerts(10) if not a["acknowledged"]],
                 "objetivos": planner.goals_progress(db, d), "demo": db.get_setting("data_source") == "demo"}
@@ -411,6 +412,39 @@ def register(app: FastAPI, cfg: Config, db: Database, ref_day: Callable[[], date
     def notas_del(nid: int):
         from .. import inbox
         inbox.delete_note(cfg, db, nid)
+        return {"ok": True}
+
+    # --------------------------------------------------------------- coach do plano de 12 semanas
+    @app.get("/api/coach")
+    def coach_get():
+        from .. import coach
+        d = today()
+        return {"hoje": coach.today(db, cfg, d), "semana": coach.week_overview(db, cfg, d), "mensagens": coach.messages(db),
+                "versoes": coach.VERSION_TXT, "inicio_padrao": coach.DEFAULT_START.isoformat()}
+
+    @app.post("/api/coach/mensagem")
+    async def coach_msg(request: Request):
+        from .. import coach
+        b = await body(request)
+        text = str(b.get("texto", "")).strip()
+        if not text:
+            raise HTTPException(400, "Escreva a mensagem.")
+        return {"resposta": guard(lambda: coach.chat(db, cfg, text, today()))}
+
+    @app.post("/api/coach/ativar")
+    async def coach_on(request: Request):
+        from .. import coach
+        b = await body(request)
+        start = day_arg(b.get("inicio")) if b.get("inicio") else None
+        st = guard(lambda: coach.activate(db, today(), start))
+        coach.say(db, today(), "coach", f"Plano ativado. Início na segunda, {date.fromisoformat(st['inicio']).strftime('%d/%m/%Y')}, "
+                  "com a semana de testes. Todo dia de manhã eu mando o treino. Escreva 'ajuda' para ver o que eu entendo.")
+        return {"ok": True, "inicio": st["inicio"]}
+
+    @app.post("/api/coach/pausar")
+    def coach_off():
+        from .. import coach
+        coach.pause(db)
         return {"ok": True}
 
     # --------------------------------------------------------------- objetivos

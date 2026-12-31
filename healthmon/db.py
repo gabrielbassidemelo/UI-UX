@@ -166,6 +166,14 @@ CREATE TABLE IF NOT EXISTS notes (
     id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL, time TEXT, text TEXT, photo TEXT,
     source TEXT NOT NULL DEFAULT 'painel', created_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_notes_date ON notes(date);
+CREATE TABLE IF NOT EXISTS coach_log (
+    date TEXT NOT NULL, session TEXT NOT NULL, status TEXT NOT NULL,        -- feito | perdido (só o que foi relatado)
+    effort REAL, detail TEXT, created_at TEXT NOT NULL, PRIMARY KEY (date, session));
+CREATE TABLE IF NOT EXISTS coach_signs (
+    date TEXT NOT NULL, kind TEXT NOT NULL, value REAL, text TEXT, created_at TEXT NOT NULL, PRIMARY KEY (date, kind));
+CREATE TABLE IF NOT EXISTS coach_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT NOT NULL, date TEXT NOT NULL, role TEXT NOT NULL,
+    text TEXT NOT NULL, kind TEXT NOT NULL DEFAULT '', channel TEXT NOT NULL DEFAULT 'painel');
 """
 
 
